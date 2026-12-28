@@ -1,13 +1,18 @@
 import React from "react";
-import DeleteIcon from '@mui/icons-material/Delete';
+import DeleteIcon from "@mui/icons-material/Delete";
 
 function Note({ title, content, id, onDelete }) {
-
   return (
     <div className="note">
-      <h1>{title}</h1>
-      <p>{content}</p>
-      <button onClick={() => onDelete(id)}><DeleteIcon/></button>
+      {title && <h1>{title}</h1>}
+      {content && <p>{content}</p>}
+      <button
+        type="button"
+        aria-label={title ? `Delete note: ${title}` : "Delete note"}
+        onClick={() => onDelete(id)}
+      >
+        <DeleteIcon />
+      </button>
     </div>
   );
 }

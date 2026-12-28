@@ -1,6 +1,6 @@
 import React from "react";
 import NoteAltIcon from "@mui/icons-material/NoteAlt";
-import { SignIn } from "@clerk/clerk-react";
+import { SignIn } from "@clerk/react";
 
 function Login() {
   return (
@@ -26,7 +26,7 @@ function Login() {
             routing="path"
             path="/login"
             signUpUrl="/register"
-            afterSignInUrl="/"
+            fallbackRedirectUrl="/"
             appearance={{
               variables: { colorPrimary: "#f5ba13" },
             }}

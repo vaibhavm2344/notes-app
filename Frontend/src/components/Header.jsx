@@ -1,7 +1,7 @@
 import React from "react";
 import NoteAltIcon from "@mui/icons-material/NoteAlt";
 import LogoutIcon from "@mui/icons-material/Logout";
-import { useClerk, useUser } from "@clerk/clerk-react";
+import { useClerk, useUser } from "@clerk/react";
 
 function Header() {
   const { signOut } = useClerk();

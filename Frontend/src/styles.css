@@ -144,7 +144,7 @@ form.create-note textarea {
   resize: none;
 }
 
-form.create-note button {
+form.create-note > button {
   position: absolute;
   right: 18px;
   bottom: -18px;
@@ -161,6 +161,19 @@ form.create-note button {
 
 form.create-note button:hover {
   background: #3b3d41;
+}
+
+form.create-note button:disabled {
+  background: #e0e0e0;
+  color: #757575;
+  cursor: not-allowed;
+}
+
+/* ─── Loading, Empty and Error States ─────────────────── */
+.notes-status {
+  max-width: 480px;
+  margin: 40px auto;
+  text-align: center;
 }
 
 /* ─── Auth Loading ────────────────────────────────────── */

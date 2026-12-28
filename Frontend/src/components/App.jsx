@@ -1,6 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "@clerk/clerk-react";
+import { useAuth } from "@clerk/react";
+import Alert from "@mui/material/Alert";
+import Button from "@mui/material/Button";
+import Snackbar from "@mui/material/Snackbar";
+import { createNote, getNotes, removeNote } from "../api";
 import Header from "./Header";
 import Footer from "./Footer";
 import Note from "./Note";
@@ -8,70 +12,52 @@ import CreateArea from "./CreateArea";
 
 function App() {
   const navigate = useNavigate();
-  const [notes, setNotes] = useState([]);
   const { isLoaded, isSignedIn, userId } = useAuth();
-  const [authLoading, setAuthLoading] = useState(true);
+  const [notes, setNotes] = useState([]);
+  const [status, setStatus] = useState("loading"); // loading | ready | error
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
-    if (!isLoaded) return;
-    setAuthLoading(false);
-    if (!isSignedIn) {
+    if (isLoaded && !isSignedIn) {
       setNotes([]);
       navigate("/login");
     }
   }, [isLoaded, isSignedIn, navigate]);
 
+  const loadNotes = useCallback(async () => {
+    setStatus("loading");
+    try {
+      setNotes(await getNotes());
+      setStatus("ready");
+    } catch (err) {
+      setLoadError(err.message);
+      setStatus("error");
+    }
+  }, []);
+
   useEffect(() => {
-    if (!isLoaded || !isSignedIn || !userId) return;
-    fetchNotes();
-  }, [isLoaded, isSignedIn, userId]);
+    if (isLoaded && isSignedIn && userId) loadNotes();
+  }, [isLoaded, isSignedIn, userId, loadNotes]);
 
-  async function fetchNotes() {
-    try {
-      const res = await fetch("/api/notes", {
-        method: "GET",
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error(`Failed to load notes (${res.status})`);
-      const data = await res.json();
-      setNotes(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.error(err);
-    }
-  }
-
+  // Errors are left to CreateArea, which keeps the text and shows the message.
   async function addNote(newNote) {
-    try {
-      const res = await fetch("/api/notes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(newNote),
-      });
-      if (!res.ok) throw new Error(`Failed to add note (${res.status})`);
-      const data = await res.json();
-      setNotes((prev) => [data, ...prev]);
-    } catch (err) {
-      console.error(err);
-    }
+    const saved = await createNote(newNote);
+    setNotes((prev) => [saved, ...prev]);
   }
 
   async function deleteNote(id) {
     try {
-      const res = await fetch(`/api/notes/${id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error(`Failed to delete note (${res.status})`);
+      await removeNote(id);
       setNotes((prev) => prev.filter((n) => n.id !== id));
     } catch (err) {
-      console.error(err);
+      setActionError(err.message);
     }
   }
 
-  if (authLoading) {
+  if (!isLoaded) {
     return (
-      <div className="auth-loading">
+      <div className="auth-loading" role="status" aria-label="Loading">
         <span className="auth-spinner large" />
       </div>
     );
@@ -80,16 +66,53 @@ function App() {
   return (
     <div>
       <Header />
-      <CreateArea onAdd={addNote} />
-      {notes.map((noteItem) => (
-        <Note
-          key={noteItem.id}
-          id={noteItem.id}
-          title={noteItem.title}
-          content={noteItem.content}
-          onDelete={deleteNote}
-        />
-      ))}
+      {/* Hidden until notes load, so a slow list cannot overwrite a new note. */}
+      {status === "ready" && <CreateArea onAdd={addNote} />}
+
+      {status === "loading" && (
+        <div className="notes-status" role="status" aria-label="Loading notes">
+          <span className="auth-spinner large" />
+        </div>
+      )}
+      {status === "error" && (
+        <div className="notes-status">
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={loadNotes}>
+                Try again
+              </Button>
+            }
+          >
+            {loadError}
+          </Alert>
+        </div>
+      )}
+      {status === "ready" && notes.length === 0 && (
+        <p className="notes-status">No notes yet. Write your first one above.</p>
+      )}
+      {status === "ready" &&
+        notes.map((noteItem) => (
+          <Note
+            key={noteItem.id}
+            id={noteItem.id}
+            title={noteItem.title}
+            content={noteItem.content}
+            onDelete={deleteNote}
+          />
+        ))}
+
+      <Snackbar
+        open={actionError !== ""}
+        autoHideDuration={6000}
+        onClose={(event, reason) => {
+          if (reason !== "clickaway") setActionError("");
+        }}
+      >
+        <Alert severity="error" onClose={() => setActionError("")}>
+          {actionError}
+        </Alert>
+      </Snackbar>
       <Footer />
     </div>
   );
