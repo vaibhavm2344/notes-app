@@ -1,3 +1,13 @@
+// Clerk draws outlines as faint shadows. These are stronger; a focused field
+// uses a thick ring in the main color instead.
+const shadow = (width, color) => ({
+  boxShadow: `0 0 0 ${width}px var(--mui-palette-${color}) !important`,
+});
+const outline = {
+  "&:not(:focus)": shadow(1, "text-secondary"),
+  "&:focus": shadow(3, "primary-main"),
+};
+
 // Clerk's forms use the same colors and font as the rest of the app,
 // including dark mode, by reading the theme's CSS variables.
 export const appearance = {
@@ -21,9 +31,9 @@ export const appearance = {
       boxShadow: "none",
     },
     card: { boxShadow: "none" },
-    socialButtonsBlockButton: { border: "1px solid var(--mui-palette-text-secondary)" },
+    socialButtonsBlockButton: outline,
     socialButtonsBlockButtonText: { color: "var(--mui-palette-text-primary)" },
-    formFieldInput: { border: "1px solid var(--mui-palette-text-secondary)" },
+    formFieldInput: outline,
   },
 };
 
