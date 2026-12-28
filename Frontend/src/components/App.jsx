@@ -1,14 +1,38 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@clerk/react";
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import CircularProgress from "@mui/material/CircularProgress";
+import Container from "@mui/material/Container";
+import Skeleton from "@mui/material/Skeleton";
 import Snackbar from "@mui/material/Snackbar";
+import Typography from "@mui/material/Typography";
 import { createNote, getNotes, removeNote } from "../api";
-import Header from "./Header";
-import Footer from "./Footer";
-import Note from "./Note";
+import { selectNotes, SORTS } from "../notesView";
+import { usePreference } from "../preferences";
 import CreateArea from "./CreateArea";
+import DeleteDialog from "./DeleteDialog";
+import Header from "./Header";
+import Note from "./Note";
+import NoteDialog from "./NoteDialog";
+import NotesToolbar from "./NotesToolbar";
+
+const layout = (view) => ({
+  display: "grid",
+  gap: 2,
+  gridTemplateColumns: view === "list" ? "1fr" : "repeat(auto-fill, minmax(min(100%, 270px), 1fr))",
+});
+
+function Message({ title, heading = "p", children }) {
+  return (
+    <Box sx={{ textAlign: "center", py: 8 }}>
+      <Typography variant="h2" component={heading}>{title}</Typography>
+      <Typography color="text.secondary" component="div" sx={{ mt: 0.5 }}>{children}</Typography>
+    </Box>
+  );
+}
 
 function App() {
   const navigate = useNavigate();
@@ -16,7 +40,13 @@ function App() {
   const [notes, setNotes] = useState([]);
   const [status, setStatus] = useState("loading"); // loading | ready | error
   const [loadError, setLoadError] = useState("");
-  const [actionError, setActionError] = useState("");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = usePreference("notes.sort", Object.keys(SORTS), "newest");
+  const [view, setView] = usePreference("notes.view", ["grid", "list"], "grid");
+  // Dialogs keep their note while closing, so `open` is stored separately.
+  const [reading, setReading] = useState({ note: null, open: false });
+  const [deleting, setDeleting] = useState({ note: null, open: false, busy: false });
+  const [toast, setToast] = useState({ open: false, severity: "success", message: "" });
 
   useEffect(() => {
     if (isLoaded && !isSignedIn) {
@@ -40,42 +70,58 @@ function App() {
     if (isLoaded && isSignedIn && userId) loadNotes();
   }, [isLoaded, isSignedIn, userId, loadNotes]);
 
+  const isSearching = query.trim() !== "";
+  const visible = useMemo(() => selectNotes(notes, query, sort), [notes, query, sort]);
+
+  const showToast = (severity, message) => setToast({ open: true, severity, message });
+  const closeToast = () => setToast((prev) => ({ ...prev, open: false }));
+
   // Errors are left to CreateArea, which keeps the text and shows the message.
   async function addNote(newNote) {
     const saved = await createNote(newNote);
     setNotes((prev) => [saved, ...prev]);
+    setQuery(""); // Otherwise a search could hide the note just saved.
+    showToast("success", "Note saved");
   }
 
-  async function deleteNote(id) {
+  async function confirmDelete() {
+    const { id } = deleting.note;
+    setDeleting((prev) => ({ ...prev, busy: true }));
     try {
       await removeNote(id);
       setNotes((prev) => prev.filter((n) => n.id !== id));
+      setReading((prev) => ({ ...prev, open: false }));
+      showToast("success", "Note deleted");
     } catch (err) {
-      setActionError(err.message);
+      showToast("error", err.message);
     }
+    setDeleting((prev) => ({ ...prev, open: false, busy: false }));
   }
 
   if (!isLoaded) {
     return (
-      <div className="auth-loading" role="status" aria-label="Loading">
-        <span className="auth-spinner large" />
-      </div>
+      <Box role="status" aria-label="Loading" sx={{ display: "grid", placeItems: "center", minHeight: "100vh" }}>
+        <CircularProgress />
+      </Box>
     );
   }
 
   return (
-    <div>
-      <Header />
-      {/* Hidden until notes load, so a slow list cannot overwrite a new note. */}
-      {status === "ready" && <CreateArea onAdd={addNote} />}
+    <>
+      <Header query={query} onQueryChange={setQuery} />
+      <Container component="main" maxWidth="lg" sx={{ pt: 3, pb: 10 }}>
+        {status === "loading" && (
+          <Box role="status" aria-label="Loading notes">
+            <Skeleton variant="rounded" height={64} sx={{ mb: 5 }} />
+            <Box sx={layout(view)}>
+              {[0, 1, 2, 3].map((n) => (
+                <Skeleton key={n} variant="rounded" height={view === "list" ? 110 : 190} />
+              ))}
+            </Box>
+          </Box>
+        )}
 
-      {status === "loading" && (
-        <div className="notes-status" role="status" aria-label="Loading notes">
-          <span className="auth-spinner large" />
-        </div>
-      )}
-      {status === "error" && (
-        <div className="notes-status">
+        {status === "error" && (
           <Alert
             severity="error"
             action={
@@ -86,35 +132,76 @@ function App() {
           >
             {loadError}
           </Alert>
-        </div>
-      )}
-      {status === "ready" && notes.length === 0 && (
-        <p className="notes-status">No notes yet. Write your first one above.</p>
-      )}
-      {status === "ready" &&
-        notes.map((noteItem) => (
-          <Note
-            key={noteItem.id}
-            id={noteItem.id}
-            title={noteItem.title}
-            content={noteItem.content}
-            onDelete={deleteNote}
-          />
-        ))}
+        )}
 
+        {/* Hidden until notes load, so a slow list cannot overwrite a new note. */}
+        {status === "ready" && (
+          <>
+            <CreateArea onAdd={addNote} />
+            {notes.length > 0 && (
+              <NotesToolbar
+                shown={visible.length}
+                total={notes.length}
+                isSearching={isSearching}
+                sort={sort}
+                onSortChange={setSort}
+                view={view}
+                onViewChange={setView}
+              />
+            )}
+            {visible.length > 0 && (
+              <Box component="ul" aria-label="Notes" sx={{ ...layout(view), listStyle: "none", m: 0, p: 0 }}>
+                {visible.map((note) => (
+                  <Note
+                    key={note.id}
+                    note={note}
+                    isList={view === "list"}
+                    onOpen={(n) => setReading({ note: n, open: true })}
+                    onDelete={(n) => setDeleting({ note: n, open: true, busy: false })}
+                  />
+                ))}
+              </Box>
+            )}
+            {notes.length === 0 && (
+              <Message title="No notes yet" heading="h1">Write your first one in the box above.</Message>
+            )}
+            {notes.length > 0 && visible.length === 0 && (
+              <Message title={`Nothing matches “${query.trim()}”`}>
+                Check the spelling or try fewer words.
+                <Box sx={{ mt: 2 }}>
+                  <Button variant="outlined" onClick={() => setQuery("")}>
+                    Show all notes
+                  </Button>
+                </Box>
+              </Message>
+            )}
+          </>
+        )}
+      </Container>
+
+      <NoteDialog
+        note={reading.note}
+        open={reading.open}
+        onClose={() => setReading((prev) => ({ ...prev, open: false }))}
+        onDelete={(note) => setDeleting({ note, open: true, busy: false })}
+      />
+      <DeleteDialog
+        note={deleting.note}
+        open={deleting.open}
+        isDeleting={deleting.busy}
+        onCancel={() => setDeleting((prev) => ({ ...prev, open: false }))}
+        onConfirm={confirmDelete}
+      />
       <Snackbar
-        open={actionError !== ""}
-        autoHideDuration={6000}
-        onClose={(event, reason) => {
-          if (reason !== "clickaway") setActionError("");
-        }}
+        open={toast.open}
+        autoHideDuration={toast.severity === "error" ? 8000 : 3500}
+        onClose={(event, reason) => reason !== "clickaway" && closeToast()}
       >
-        <Alert severity="error" onClose={() => setActionError("")}>
-          {actionError}
+        <Alert severity={toast.severity} variant="filled" onClose={closeToast}>
+          {toast.message}
         </Alert>
       </Snackbar>
-      <Footer />
-    </div>
+    </>
   );
 }
 

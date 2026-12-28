@@ -1,4 +1,5 @@
 import React from "react";
+import CircularProgress from "@mui/material/CircularProgress";
 import { SignIn } from "@clerk/react";
 import AuthLayout from "./AuthLayout";
 
@@ -10,7 +11,7 @@ function Login() {
         path="/login"
         signUpUrl="/register"
         fallbackRedirectUrl="/"
-        fallback={<span className="auth-spinner large" role="status" aria-label="Loading" />}
+        fallback={<CircularProgress aria-label="Loading" />}
       />
     </AuthLayout>
   );

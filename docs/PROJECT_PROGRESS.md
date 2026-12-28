@@ -11,7 +11,7 @@ Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
 | 0. Audit | Approved |
 | 1. Stabilize | Code complete. Waiting for the setup steps and live check below |
 | 2. Backend foundation | Not started |
-| 3. Interface redesign | Not started |
+| 3. Interface redesign | Mostly done early, at the owner's request. The note editor waits for the Phase 2 editing API |
 | 4. Core note features | Not started |
 | 5. Productivity | Not started |
 | 6. Sharing and admin | Not started |
@@ -43,21 +43,35 @@ Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
 | TEST-01 No tests or CI | Fixed locally | CI has not run on GitHub yet |
 | DEP-01 Deprecated packages | Fixed | Moved to `@clerk/react`; removed `redis`, `body-parser`, `mongodb` |
 
+## Phase 3 issues
+
+| Issue | Status | Change |
+|---|---|---|
+| UI-01 Instant delete | Partly fixed | Delete now asks first. Trash and undo come in Phase 4 |
+| UI-02 Phone layout | Fixed | No sideways scroll at 320, 375, 768 and 1280 px |
+| UI-03 Overlapping footer and titles | Fixed | Footer removed; long titles wrap and shorten |
+| UI-04 Accessibility | Fixed | Contrast, labels, visible focus and heading order |
+| UI-05 Fonts never load | Fixed | Font stored in the project |
+| SEC-09 Assets from other companies | Fixed | Texture and Google Fonts removed |
+
+Also added: search, sorting, grid and list layouts, dark mode, a reading view and an account menu. Tailwind was removed, as no classes used it.
+
 ## Test results
 
 | Check | Result |
 |---|---|
 | Backend API, authorization and config tests | 28 of 28 pass |
-| Frontend component tests | 11 of 11 pass |
+| Frontend component tests | 18 of 18 pass |
 | Lint and production build | Pass |
-| Browser run with real frontend and API code | 14 of 14 checks pass |
+| Browser run with real frontend and API code (before the redesign) | 14 of 14 checks pass |
+| Accessibility scan (axe, WCAG 2.2 AA), light and dark | No WCAG failures |
 
 These ran with test sign-in tokens and an in-memory stand-in for MongoDB. **Not yet tested:** the live Clerk sign-in, the Atlas database, and the MongoDB job in CI.
 
 ## Remaining production blockers
 
-- Critical or high: BUG-01 (setup), SEC-02 (merge), BUG-04 (no editing), UI-01 (delete has no undo), UI-02 (phone layout).
-- Medium and low issues are scheduled in Phases 2, 3 and 7.
+- Critical or high: BUG-01 (setup), SEC-02 (merge), BUG-04 (no editing), UI-01 (delete has no undo).
+- Medium and low issues are scheduled in Phases 2 and 7.
 
 ## Rollback
 

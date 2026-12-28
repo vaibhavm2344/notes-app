@@ -16,7 +16,7 @@ test("clears the form after a successful save", async () => {
   const user = await openForm(onAdd);
   await user.type(screen.getByLabelText("Title"), "Shopping");
   await user.type(screen.getByLabelText("Note"), "Milk");
-  await user.click(screen.getByLabelText("Add note"));
+  await user.click(screen.getByRole("button", { name: "Save note" }));
   expect(onAdd).toHaveBeenCalledWith({ title: "Shopping", content: "Milk" });
   expect(screen.getByLabelText("Title")).toHaveValue("");
   expect(screen.getByLabelText("Note")).toHaveValue("");
@@ -26,7 +26,7 @@ test("keeps the text and shows the error when a save fails", async () => {
   const user = await openForm(vi.fn().mockRejectedValue(new Error("Could not save the note.")));
   await user.type(screen.getByLabelText("Title"), "Important");
   await user.type(screen.getByLabelText("Note"), "Long text");
-  await user.click(screen.getByLabelText("Add note"));
+  await user.click(screen.getByRole("button", { name: "Save note" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the note.");
   expect(screen.getByLabelText("Title")).toHaveValue("Important");
   expect(screen.getByLabelText("Note")).toHaveValue("Long text");
@@ -43,7 +43,7 @@ test("a blank note cannot be saved", async () => {
   const onAdd = vi.fn();
   const user = await openForm(onAdd);
   await user.type(screen.getByLabelText("Title"), "   {Enter}");
-  expect(screen.getByLabelText("Add note")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
   expect(onAdd).not.toHaveBeenCalled();
 });
 
@@ -52,7 +52,21 @@ test("a double click saves once", async () => {
   const onAdd = vi.fn(() => new Promise((resolve) => (finish = resolve)));
   const user = await openForm(onAdd);
   await user.type(screen.getByLabelText("Title"), "Once");
-  await user.dblClick(screen.getByLabelText("Add note"));
+  await user.dblClick(screen.getByRole("button", { name: "Save note" }));
   finish();
   expect(onAdd).toHaveBeenCalledTimes(1);
+});
+
+test("Ctrl+Enter in the text saves the note", async () => {
+  const onAdd = vi.fn().mockResolvedValue();
+  const user = await openForm(onAdd);
+  await user.type(screen.getByLabelText("Note"), "Body{Control>}{Enter}{/Control}");
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith({ title: "", content: "Body" });
+});
+
+test("Close is offered only while there is nothing to lose", async () => {
+  const user = await openForm(vi.fn());
+  expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Note"), "x");
+  expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
 });

@@ -1,25 +1,24 @@
 import React from "react";
-import NoteAltIcon from "@mui/icons-material/NoteAlt";
+import Box from "@mui/material/Box";
+import Brand from "./Brand";
+import ThemeToggle from "./ThemeToggle";
 
 // Page frame for sign-in and sign-up. Clerk's form brings its own card and
 // headings, which change at each step, so none are added here.
 function AuthLayout({ children }) {
   return (
-    <div className="auth-page">
-      <header className="auth-header">
-        <h1>
-          <NoteAltIcon style={{ verticalAlign: "middle", marginRight: 8 }} />
-          Notes
-        </h1>
-      </header>
-
-      <main className="auth-container">
-        <div className="auth-icon-badge">
-          <NoteAltIcon style={{ fontSize: 32, color: "#fff" }} />
-        </div>
+    <Box sx={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <Box component="header" sx={{ display: "flex", justifyContent: "flex-end", p: 1.5 }}>
+        <ThemeToggle />
+      </Box>
+      <Box
+        component="main"
+        sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, px: 2, pt: { xs: 2, sm: 6 }, pb: 6 }}
+      >
+        <Brand size={36} />
         {children}
-      </main>
-    </div>
+      </Box>
+    </Box>
   );
 }
 

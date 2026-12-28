@@ -1,8 +1,9 @@
 import React, { useRef, useState } from "react";
-import AddIcon from "@mui/icons-material/Add";
 import Alert from "@mui/material/Alert";
-import Fab from "@mui/material/Fab";
-import Zoom from "@mui/material/Zoom";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import InputBase from "@mui/material/InputBase";
+import Paper from "@mui/material/Paper";
 
 const EMPTY_NOTE = { title: "", content: "" };
 
@@ -13,6 +14,7 @@ function CreateArea({ onAdd }) {
   const [error, setError] = useState("");
   // State updates too late to stop a second click in the same moment.
   const saving = useRef(false);
+  const contentRef = useRef(null);
 
   const isEmpty = !note.title.trim() && !note.content.trim();
 
@@ -31,6 +33,7 @@ function CreateArea({ onAdd }) {
     try {
       await onAdd(note);
       setNote(EMPTY_NOTE); // Only clear once the server has the note.
+      contentRef.current?.focus();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -39,38 +42,63 @@ function CreateArea({ onAdd }) {
     }
   }
 
+  function handleContentKeyDown(event) {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) submitNote(event);
+  }
+
   return (
-    <div>
-      <form className="create-note" onSubmit={submitNote}>
-        {isExpanded ? (
-          <input
-            autoFocus
-            name="title"
-            placeholder="Title"
-            aria-label="Title"
-            onChange={handleChange}
-            value={note.title}
-            readOnly={isSaving}
-          />
-        ) : null}
-        <textarea
-          onClick={() => setExpanded(true)}
-          name="content"
-          placeholder="Take a note..."
-          aria-label="Note"
-          rows={isExpanded ? 3 : 1}
+    <Paper
+      component="form"
+      variant="outlined"
+      aria-label="New note"
+      onSubmit={submitNote}
+      sx={{
+        borderTop: "10px solid", borderTopColor: "pad.main", px: 2, py: 1.25,
+        "&:focus-within": { borderColor: "primary.main", borderTopColor: "pad.main" },
+      }}
+    >
+      {isExpanded && (
+        <InputBase
+          fullWidth
+          name="title"
+          placeholder="Title"
+          value={note.title}
           onChange={handleChange}
-          value={note.content}
           readOnly={isSaving}
+          inputProps={{ "aria-label": "Title" }}
+          sx={{ fontSize: "1.1875rem", fontWeight: 700 }}
         />
-        {error && <Alert severity="error">{error}</Alert>}
-        <Zoom in={isExpanded}>
-          <Fab type="submit" aria-label="Add note" disabled={isSaving || isEmpty}>
-            <AddIcon />
-          </Fab>
-        </Zoom>
-      </form>
-    </div>
+      )}
+      <InputBase
+        fullWidth
+        multiline
+        minRows={isExpanded ? 3 : 1}
+        maxRows={14}
+        name="content"
+        placeholder="Write a note"
+        value={note.content}
+        onChange={handleChange}
+        onFocus={() => setExpanded(true)}
+        onKeyDown={handleContentKeyDown}
+        readOnly={isSaving}
+        inputRef={contentRef}
+        inputProps={{ "aria-label": "Note" }}
+      />
+      {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
+      {isExpanded && (
+        <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1, mt: 1 }}>
+          {/* Offered only when there is no text to lose. */}
+          {isEmpty && (
+            <Button color="inherit" onClick={() => setExpanded(false)}>
+              Close
+            </Button>
+          )}
+          <Button type="submit" variant="contained" disabled={isSaving || isEmpty}>
+            {isSaving ? "Saving…" : "Save note"}
+          </Button>
+        </Box>
+      )}
+    </Paper>
   );
 }
 

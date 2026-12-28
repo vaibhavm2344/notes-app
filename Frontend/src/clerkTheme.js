@@ -1,20 +1,38 @@
-// Dark text on yellow, and a darker link color, keep Clerk's forms readable.
+// Clerk's forms use the same colors and font as the rest of the app,
+// including dark mode, by reading the theme's CSS variables.
 export const appearance = {
   variables: {
-    colorPrimary: "#f5ba13",
-    colorPrimaryForeground: "#2d2d2d",
+    colorPrimary: "var(--mui-palette-primary-main)",
+    colorPrimaryForeground: "var(--mui-palette-primary-contrastText)",
+    colorBackground: "var(--mui-palette-background-paper)",
+    colorForeground: "var(--mui-palette-text-primary)",
+    colorMutedForeground: "var(--mui-palette-text-secondary)",
+    colorNeutral: "var(--mui-palette-text-primary)",
+    colorInput: "var(--mui-palette-background-paper)",
+    colorInputForeground: "var(--mui-palette-text-primary)",
+    fontFamily: '"Atkinson Hyperlegible Next", system-ui, sans-serif',
+    fontSize: "1rem",
+    borderRadius: "6px",
   },
   elements: {
-    footerActionLink: { color: "#8a6100", "&:hover": { color: "#6b4b00" } },
+    cardBox: {
+      border: "1px solid var(--mui-palette-divider)",
+      borderTop: "10px solid var(--mui-palette-pad-main)",
+      boxShadow: "none",
+    },
+    card: { boxShadow: "none" },
+    socialButtonsBlockButton: { border: "1px solid var(--mui-palette-text-secondary)" },
+    socialButtonsBlockButtonText: { color: "var(--mui-palette-text-primary)" },
+    formFieldInput: { border: "1px solid var(--mui-palette-text-secondary)" },
   },
 };
 
 // Replaces "Sign in to My Application" on the first step of each form.
 export const localization = {
   signIn: {
-    start: { title: "Welcome back", subtitle: "Sign in to access your notes" },
+    start: { title: "Welcome back", subtitle: "Sign in to open your notes" },
   },
   signUp: {
-    start: { title: "Create your account", subtitle: "Join Notes to start capturing ideas" },
+    start: { title: "Create your account", subtitle: "Your notes stay private to you" },
   },
 };
