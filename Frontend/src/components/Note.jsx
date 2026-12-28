@@ -6,7 +6,7 @@ import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { formatDate } from "../notesView";
+import { formatDate, wasEdited } from "../notesView";
 
 const clamp = (lines) => ({
   display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: String(lines), overflow: "hidden",
@@ -24,7 +24,7 @@ function Note({ note, isList, onOpen, onDelete }) {
       }}
     >
       <Typography variant="h2">
-        {/* The button's ::after covers the card, so all of it opens the note. */}
+        {/* The button's ::after covers the card, so all of it opens the note for editing. */}
         <ButtonBase
           onClick={() => onOpen(note)}
           aria-haspopup="dialog"
@@ -45,7 +45,7 @@ function Note({ note, isList, onOpen, onDelete }) {
       )}
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mt: "auto", pt: 1 }}>
         <Typography variant="body2" color="text.secondary">
-          {formatDate(note.created_at)}
+          {wasEdited(note) ? `Edited ${formatDate(note.updated_at)}` : formatDate(note.created_at)}
         </Typography>
         <Tooltip title="Delete">
           <IconButton

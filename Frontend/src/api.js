@@ -9,6 +9,17 @@ async function request(path, options, action) {
   if (res.ok) return res;
   if (res.status === 401) throw new Error("Your session has ended. Sign in again.");
   if (res.status === 413) throw new Error("This note is too large to save.");
+  if (res.status === 409) {
+    const { note } = await res.json();
+    throw Object.assign(new Error("This note was changed somewhere else after you opened it."), {
+      latest: note,
+    });
+  }
+  if (res.status === 404) {
+    throw Object.assign(new Error("This note no longer exists. It may have been deleted."), {
+      isMissing: true,
+    });
+  }
   throw new Error(`Could not ${action}. Please try again.`);
 }
 
@@ -31,6 +42,25 @@ export async function createNote(note) {
   return res.json();
 }
 
+// Needs the revision that was loaded, so a newer version is never overwritten.
+// If there is one, the error carries it as `latest`.
+export async function updateNote({ id, title, content, revision }) {
+  const res = await request(
+    `/api/notes/${id}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, content, revision }),
+    },
+    "save your changes"
+  );
+  return res.json();
+}
+
 export async function removeNote(id) {
-  await request(`/api/notes/${id}`, { method: "DELETE" }, "delete the note");
+  try {
+    await request(`/api/notes/${id}`, { method: "DELETE" }, "delete the note");
+  } catch (err) {
+    if (!err.isMissing) throw err; // Already gone, which is what was asked for.
+  }
 }

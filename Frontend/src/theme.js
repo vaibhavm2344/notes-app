@@ -49,7 +49,14 @@ const theme = createTheme({
         },
       },
     },
-    MuiButton: { defaultProps: { disableElevation: true } },
+    MuiButton: {
+      defaultProps: { disableElevation: true },
+      styleOverrides: { sizeSmall: { fontSize: "0.9375rem" } },
+    },
+    // Labels shrink to 75% above a field; this keeps them near 15px. The
+    // outline needs the same size so its gap fits the label.
+    MuiInputLabel: { styleOverrides: { root: { fontSize: "1.2rem" } } },
+    MuiOutlinedInput: { styleOverrides: { notchedOutline: { fontSize: "1.2rem" } } },
     // Dark mode must not tint raised surfaces.
     MuiPaper: { styleOverrides: { root: { backgroundImage: "none" } } },
     // MUI's default placeholder is too faint to read comfortably.

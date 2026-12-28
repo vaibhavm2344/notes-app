@@ -1,14 +1,20 @@
 export const SORTS = {
   newest: "Newest first",
   oldest: "Oldest first",
+  edited: "Recently edited",
   title: "Title A to Z",
 };
 
 const time = (note) => new Date(note.created_at).getTime() || 0;
 
+const editedTime = (note) => new Date(note.updated_at ?? note.created_at).getTime() || 0;
+
+export const wasEdited = (note) => note.revision > 0;
+
 const COMPARE = {
   newest: (a, b) => time(b) - time(a),
   oldest: (a, b) => time(a) - time(b),
+  edited: (a, b) => editedTime(b) - editedTime(a),
   // Untitled notes go last.
   title: (a, b) =>
     !a.title.trim() - !b.title.trim() ||

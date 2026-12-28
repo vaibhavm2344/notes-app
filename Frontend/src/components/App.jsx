@@ -9,7 +9,7 @@ import Container from "@mui/material/Container";
 import Skeleton from "@mui/material/Skeleton";
 import Snackbar from "@mui/material/Snackbar";
 import Typography from "@mui/material/Typography";
-import { createNote, getNotes, removeNote } from "../api";
+import { createNote, getNotes, removeNote, updateNote } from "../api";
 import { selectNotes, SORTS } from "../notesView";
 import { usePreference } from "../preferences";
 import CreateArea from "./CreateArea";
@@ -44,7 +44,7 @@ function App() {
   const [sort, setSort] = usePreference("notes.sort", Object.keys(SORTS), "newest");
   const [view, setView] = usePreference("notes.view", ["grid", "list"], "grid");
   // Dialogs keep their note while closing, so `open` is stored separately.
-  const [reading, setReading] = useState({ note: null, open: false });
+  const [editing, setEditing] = useState({ note: null, open: false, key: 0 });
   const [deleting, setDeleting] = useState({ note: null, open: false, busy: false });
   const [toast, setToast] = useState({ open: false, severity: "success", message: "" });
 
@@ -84,13 +84,29 @@ function App() {
     showToast("success", "Note saved");
   }
 
+  const replaceNote = (note) => setNotes((prev) => prev.map((n) => (n.id === note.id ? note : n)));
+
+  // Errors are left to NoteDialog, like addNote above.
+  async function saveNote(changes) {
+    try {
+      replaceNote(await updateNote(changes));
+    } catch (err) {
+      if (err.latest) replaceNote(err.latest); // Keep the card behind up to date.
+      throw err;
+    }
+    closeEditor();
+    showToast("success", "Changes saved");
+  }
+
+  const closeEditor = () => setEditing((prev) => ({ ...prev, open: false }));
+
   async function confirmDelete() {
     const { id } = deleting.note;
     setDeleting((prev) => ({ ...prev, busy: true }));
     try {
       await removeNote(id);
       setNotes((prev) => prev.filter((n) => n.id !== id));
-      setReading((prev) => ({ ...prev, open: false }));
+      closeEditor();
       showToast("success", "Note deleted");
     } catch (err) {
       showToast("error", err.message);
@@ -156,7 +172,7 @@ function App() {
                     key={note.id}
                     note={note}
                     isList={view === "list"}
-                    onOpen={(n) => setReading({ note: n, open: true })}
+                    onOpen={(n) => setEditing((prev) => ({ note: n, open: true, key: prev.key + 1 }))}
                     onDelete={(n) => setDeleting({ note: n, open: true, busy: false })}
                   />
                 ))}
@@ -180,9 +196,11 @@ function App() {
       </Container>
 
       <NoteDialog
-        note={reading.note}
-        open={reading.open}
-        onClose={() => setReading((prev) => ({ ...prev, open: false }))}
+        key={editing.key} // A fresh draft each time a note is opened.
+        note={editing.note}
+        open={editing.open}
+        onClose={closeEditor}
+        onSave={saveNote}
         onDelete={(note) => setDeleting({ note, open: true, busy: false })}
       />
       <DeleteDialog

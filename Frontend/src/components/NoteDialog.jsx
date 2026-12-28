@@ -1,48 +1,173 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
+import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { formatDate } from "../notesView";
+import { formatDate, wasEdited } from "../notesView";
+import ConfirmDialog from "./ConfirmDialog";
 
-// Shows a whole note. `open` is separate from `note` so the text stays in
-// place while the dialog closes.
-function NoteDialog({ note, open, onClose, onDelete }) {
+// Opens a note to read or edit. The parent gives it a new `key` for each note,
+// so the draft always starts from the saved text.
+function NoteDialog({ note, open, onClose, onSave, onDelete }) {
   const isPhone = useMediaQuery((theme) => theme.breakpoints.down("sm"));
+  // The saved version this draft is based on. Changes after a conflict.
+  const [base, setBase] = useState(note);
+  const [draft, setDraft] = useState({ title: note?.title ?? "", content: note?.content ?? "" });
+  const [isSaving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [isDiscarding, setDiscarding] = useState(false);
+  const saving = useRef(false);
+
+  const isDirty = Boolean(base) && (draft.title !== base.title || draft.content !== base.content);
+  const isEmpty = !draft.title.trim() && !draft.content.trim();
+  const latest = error?.latest;
+
+  // Lets the browser warn before the tab closes with unsaved changes.
+  useEffect(() => {
+    if (!open || !isDirty) return undefined;
+    const warn = (event) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [open, isDirty]);
+
   if (!note) return null;
+
+  function handleChange(event) {
+    const { name, value } = event.target;
+    setDraft((prev) => ({ ...prev, [name]: value }));
+  }
+
+  async function save(revision) {
+    if (saving.current || isEmpty) return;
+    saving.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({ id: note.id, ...draft, revision });
+    } catch (err) {
+      setError(err);
+    } finally {
+      saving.current = false;
+      setSaving(false);
+    }
+  }
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    if (isDirty && !latest) save(base.revision);
+  }
+
+  function handleKeyDown(event) {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) handleSubmit(event);
+  }
+
+  function requestClose() {
+    if (isSaving) return;
+    if (isDirty) setDiscarding(true);
+    else onClose();
+  }
+
+  function loadLatest() {
+    setBase(latest);
+    setDraft({ title: latest.title, content: latest.content });
+    setError(null);
+  }
+
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      fullWidth
-      maxWidth="sm"
-      fullScreen={isPhone}
-      aria-labelledby="note-title"
-      slotProps={{ paper: { sx: { borderTop: "10px solid", borderTopColor: "pad.main" } } }}
-    >
-      <DialogTitle id="note-title" sx={{ fontSize: "1.375rem", fontWeight: 700, overflowWrap: "anywhere" }}>
-        {note.title.trim() || "Untitled"}
-      </DialogTitle>
-      <DialogContent tabIndex={0}>
-        <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-          {note.content.trim() ? note.content : "This note has no text."}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 3 }}>
-          Created {formatDate(note.created_at)}
-        </Typography>
-      </DialogContent>
-      <DialogActions sx={{ justifyContent: "space-between", px: 3, pb: 2 }}>
-        <Button color="error" onClick={() => onDelete(note)}>
-          Delete
-        </Button>
-        <Button variant="contained" onClick={onClose}>
-          Close
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <>
+      <Dialog
+        open={open}
+        onClose={requestClose}
+        fullWidth
+        maxWidth="md"
+        fullScreen={isPhone}
+        aria-labelledby="edit-title"
+        slotProps={{ paper: { sx: { borderTop: "10px solid", borderTopColor: "pad.main" } } }}
+      >
+        {/* Fills the dialog, so long notes scroll while the buttons stay put. */}
+        <Box
+          component="form"
+          noValidate
+          onSubmit={handleSubmit}
+          sx={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0 }}
+        >
+          <DialogTitle id="edit-title" sx={{ fontSize: "1.375rem", fontWeight: 700 }}>
+            Edit note
+          </DialogTitle>
+          <DialogContent>
+            <TextField
+              fullWidth
+              margin="dense"
+              name="title"
+              label="Title"
+              value={draft.title}
+              onChange={handleChange}
+              slotProps={{ htmlInput: { readOnly: isSaving }, input: { sx: { fontWeight: 700 } } }}
+            />
+            <TextField
+              fullWidth
+              multiline
+              minRows={8}
+              margin="normal"
+              name="content"
+              label="Note"
+              value={draft.content}
+              onChange={handleChange}
+              onKeyDown={handleKeyDown}
+              slotProps={{ htmlInput: { readOnly: isSaving } }}
+            />
+            <Typography variant="body2" color="text.secondary">
+              Created {formatDate(base.created_at)}
+              {wasEdited(base) && `, last edited ${formatDate(base.updated_at)}`}
+            </Typography>
+          </DialogContent>
+          {error && (
+            <Alert severity={latest ? "warning" : "error"} sx={{ mx: 3, mb: 1, flexShrink: 0 }}>
+              {error.message}
+              {latest && (
+                <>
+                  {" Your changes are not saved yet."}
+                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
+                    <Button color="inherit" variant="outlined" size="small" onClick={() => save(latest.revision)}>
+                      Save my version
+                    </Button>
+                    <Button color="inherit" variant="outlined" size="small" onClick={loadLatest}>
+                      Use the other version
+                    </Button>
+                  </Box>
+                </>
+              )}
+            </Alert>
+          )}
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button color="error" sx={{ mr: "auto" }} onClick={() => onDelete(note)} disabled={isSaving}>
+              Delete
+            </Button>
+            <Button color="inherit" onClick={requestClose} disabled={isSaving}>
+              {isDirty ? "Cancel" : "Close"}
+            </Button>
+            <Button type="submit" variant="contained" disabled={!isDirty || isEmpty || isSaving || Boolean(latest)}>
+              {isSaving ? "Saving…" : "Save changes"}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
+      <ConfirmDialog
+        open={open && isDiscarding}
+        title="Discard your changes?"
+        text="The changes you made to this note have not been saved."
+        cancelLabel="Keep editing"
+        confirmLabel="Discard changes"
+        onCancel={() => setDiscarding(false)}
+        onConfirm={onClose}
+      />
+    </>
   );
 }
 
