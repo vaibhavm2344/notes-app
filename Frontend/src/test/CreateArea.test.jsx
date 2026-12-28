@@ -70,3 +70,13 @@ test("Close is offered only while there is nothing to lose", async () => {
   await user.type(screen.getByLabelText("Note"), "x");
   expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
 });
+
+test("text over the limit is kept, explained and not sent", async () => {
+  const onAdd = vi.fn();
+  const user = await openForm(onAdd);
+  await user.click(screen.getByLabelText("Title"));
+  await user.paste("x".repeat(312));
+  expect(screen.getByRole("alert")).toHaveTextContent("12 characters over the limit of 300");
+  expect(screen.getByLabelText("Title").value).toHaveLength(312);
+  expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
+});

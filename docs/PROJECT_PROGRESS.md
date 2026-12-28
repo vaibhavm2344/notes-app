@@ -9,15 +9,15 @@ Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
 | Phase | Status |
 |---|---|
 | 0. Audit | Approved |
-| 1. Stabilize | Code complete. Waiting for the setup steps and live check below |
-| 2. Backend foundation | Started: note editing API done |
+| 1. Stabilize | Code complete. Waiting for a live check with real accounts |
+| 2. Backend foundation | Code complete on `phase-2-backend`. Waiting for a live check |
 | 3. Interface redesign | Mostly done early, at the owner's request. Note editor added |
 | 4. Core note features | Not started |
 | 5. Productivity | Not started |
 | 6. Sharing and admin | Not started |
 | 7. Production | Not started |
 
-## Setup after pulling Phase 1
+## Setup after pulling
 
 1. In `Backend/.env`, add `CLERK_PUBLISHABLE_KEY`, using the same value as `VITE_CLERK_PUBLISHABLE_KEY` in `Frontend/.env`.
 2. Run `npm install` in `Backend` and in `Frontend`.
@@ -27,7 +27,7 @@ Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
 
 | Issue | Status | Change |
 |---|---|---|
-| BUG-01 API returns 500 | Needs setup step 1 | The server stops at startup and names any missing variable |
+| BUG-01 API returns 500 | Fixed; the key is set | The server stops at startup and names any missing variable |
 | BUG-02 Failed saves lose text | Fixed | Text stays until the server confirms; title-only and body-only notes save |
 | BUG-03 Enter puts the note in the URL | Fixed | Enter saves the note |
 | BUG-05 Invisible errors | Fixed | Loading, empty and error states, with retry |
@@ -61,6 +61,14 @@ Also added: search, sorting, grid and list layouts, dark mode and an account men
 | Issue | Status | Change |
 |---|---|---|
 | BUG-04 Notes cannot be edited | Fixed | `PUT /api/notes/:id` and an edit screen |
+| RBAC-01 No central permission check | Fixed | All rules in `policy.js`, denying by default. See RBAC_DESIGN.md |
+| AUTH-01 Notes remain after account deletion | Fixed in code, off until set up | Signed Clerk webhook. Needs a public address and `CLERK_WEBHOOK_SIGNING_SECRET` |
+| DB-01 Unbounded lists | Fixed | Paging and a matching index. The frontend still loads every page, until search moves to the server in Phase 4 |
+| SEC-04 No rate limiting | Fixed for one server | Limits per address and per person |
+| SEC-06 Tokens from other sites | Fixed | Allowed-site list for tokens and for writes |
+| SEC-07 No security headers | Fixed for the API | The website's own headers are set with hosting, in Phase 7 |
+| SEC-08 No field limits | Fixed | 300 and 50,000 characters, explained in the form |
+| CQ-01 Tangled code | Fixed | Backend split into routes, services, models and middleware |
 
 How editing works: every note has a `revision`, which goes up with each save. The client sends the revision it loaded, and the server returns 409 with the current note if it has changed since. The user then picks which version to keep. Editing uses Mongoose's existing `__v` field, so existing notes need no migration.
 
@@ -68,20 +76,24 @@ How editing works: every note has a `revision`, which goes up with each save. Th
 
 | Check | Result |
 |---|---|
-| Backend API, authorization and config tests | 40 of 40 pass |
-| Frontend component tests | 25 of 25 pass |
+| Backend tests, on real MongoDB 9 | 77 of 77 pass |
+| Frontend component tests | 29 of 29 pass |
 | Lint and production build | Pass |
 | Browser run with real frontend and API code (before the redesign) | 14 of 14 checks pass |
 | Browser run of editing, two devices, real frontend and API code | 11 of 11 checks pass |
 | Accessibility scan (axe, WCAG 2.2 AA), light and dark | No WCAG failures |
 
-These ran with test sign-in tokens and an in-memory stand-in for MongoDB. **Not yet tested:** the live Clerk sign-in, the Atlas database, and the MongoDB job in CI.
+These ran with test sign-in tokens and a throwaway database. **Not yet tested:** live Clerk sign-in, the Atlas database, the Clerk webhook, and CI on GitHub.
+
+The first `npm test` in `Backend` downloads a temporary MongoDB. To use your own, set `TEST_MONGODB_URI` to a local database with "test" in its name.
 
 ## Remaining production blockers
 
-- Critical or high: BUG-01 (setup), SEC-02 (merge), UI-01 (delete has no undo).
-- Medium and low issues are scheduled in Phases 2 and 7.
+- Critical or high: SEC-02 (push `main` to GitHub), UI-01 (delete has no undo).
+- Medium and low issues are scheduled in Phase 7.
 
 ## Rollback
+
+Phase 2: see DATABASE_DESIGN.md.
 
 Phase 1 changes no stored data. To undo it, switch back to the checkpoint commit "Checkpoint: Clerk authentication and per-user notes" and run `npm install` in both folders. Notes saved without a title or body still display there.

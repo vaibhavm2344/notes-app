@@ -15,6 +15,7 @@ vi.mock("@clerk/react", () => ({
 }));
 
 const ok = (body) => new Response(JSON.stringify(body), { status: 200 });
+const list = (...notes) => ok({ notes, nextCursor: null });
 const fail = (status) => new Response("stack trace", { status });
 const first = { id: "1", title: "First", content: "Buy milk", created_at: "2026-01-02T00:00:00Z", revision: 0 };
 const second = { id: "2", title: "Another", content: "Call the bank", created_at: "2026-01-05T00:00:00Z", revision: 0 };
@@ -36,20 +37,36 @@ function renderApp(...responses) {
 const titles = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
 
 test("shows a loading state, then the notes, newest first", async () => {
-  renderApp(ok([first, second]));
+  renderApp(list(first, second));
   expect(screen.getByRole("status", { name: "Loading notes" })).toBeInTheDocument();
   await screen.findByText("First");
   expect(titles()).toEqual(["Another", "First"]);
   expect(screen.getByText("2 notes")).toBeInTheDocument();
 });
 
+test("loads every page", async () => {
+  const { fetch } = renderApp(ok({ notes: [second], nextCursor: "abc" }), list(first));
+  await screen.findByText("First");
+  expect(titles()).toEqual(["Another", "First"]);
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+    "/api/notes?limit=100",
+    "/api/notes?limit=100&cursor=abc",
+  ]);
+});
+
+test("if a later page fails, shows an error rather than part of the list", async () => {
+  renderApp(ok({ notes: [second], nextCursor: "abc" }), fail(429));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Too many requests");
+  expect(screen.queryByText("Another")).not.toBeInTheDocument();
+});
+
 test("shows an empty state", async () => {
-  renderApp(ok([]));
+  renderApp(list());
   expect(await screen.findByText("No notes yet")).toBeInTheDocument();
 });
 
 test("a failed load shows an error, not an empty account, and can be retried", async () => {
-  const { user } = renderApp(fail(500), ok([first]));
+  const { user } = renderApp(fail(500), list(first));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your notes");
   expect(screen.queryByText("No notes yet")).not.toBeInTheDocument();
   expect(screen.queryByText(/stack trace/)).not.toBeInTheDocument();
@@ -65,7 +82,7 @@ test("explains an ended session and a lost connection", async () => {
 });
 
 test("searches titles and text, and recovers from no results", async () => {
-  const { user } = renderApp(ok([first, second]));
+  const { user } = renderApp(list(first, second));
   await screen.findByText("First");
   const search = screen.getByRole("textbox", { name: "Search notes" });
   await user.type(search, "BANK call");
@@ -79,7 +96,7 @@ test("searches titles and text, and recovers from no results", async () => {
 });
 
 test("remembers the chosen layout and order", async () => {
-  const { user } = renderApp(ok([first, second]));
+  const { user } = renderApp(list(first, second));
   await screen.findByText("First");
   await user.click(screen.getByRole("combobox", { name: "Sort notes" }));
   await user.click(screen.getByRole("option", { name: "Oldest first" }));
@@ -90,7 +107,7 @@ test("remembers the chosen layout and order", async () => {
 });
 
 async function openNote(...responses) {
-  const app = renderApp(ok([first]), ...responses);
+  const app = renderApp(list(first), ...responses);
   await app.user.click(await screen.findByRole("button", { name: "First" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Edit note" }));
   return { ...app, dialog, title: dialog.getByLabelText("Title"), content: dialog.getByLabelText("Note") };
@@ -109,7 +126,7 @@ test("opens a note, and closes at once when nothing changed", async () => {
 });
 
 test("the edit button opens the editor", async () => {
-  const { user } = renderApp(ok([first]));
+  const { user } = renderApp(list(first));
   await user.click(await screen.findByRole("button", { name: "Edit note: First" }));
   expect(within(await screen.findByRole("dialog")).getByLabelText("Title")).toHaveValue("First");
 });
@@ -185,7 +202,7 @@ test("on a conflict, can switch to the other version", async () => {
 });
 
 test("cancelling a delete sends nothing and keeps the note", async () => {
-  const { fetch, user } = renderApp(ok([first]));
+  const { fetch, user } = renderApp(list(first));
   await user.click(await screen.findByRole("button", { name: "Delete note: First" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -193,7 +210,7 @@ test("cancelling a delete sends nothing and keeps the note", async () => {
 });
 
 test("deletes a note after confirmation", async () => {
-  const { fetch, user } = renderApp(ok([first]), ok("OK"));
+  const { fetch, user } = renderApp(list(first), ok("OK"));
   await user.click(await screen.findByRole("button", { name: "Delete note: First" }));
   await user.click(screen.getByRole("button", { name: "Delete note" }));
   expect(await screen.findByText("No notes yet")).toBeInTheDocument();
@@ -201,14 +218,14 @@ test("deletes a note after confirmation", async () => {
 });
 
 test("a note already deleted elsewhere is removed without an error", async () => {
-  const { user } = renderApp(ok([first]), fail(404));
+  const { user } = renderApp(list(first), fail(404));
   await user.click(await screen.findByRole("button", { name: "Delete note: First" }));
   await user.click(screen.getByRole("button", { name: "Delete note" }));
   expect(await screen.findByText("No notes yet")).toBeInTheDocument();
 });
 
 test("a failed delete keeps the note and shows an error", async () => {
-  const { user } = renderApp(ok([first]), fail(500));
+  const { user } = renderApp(list(first), fail(500));
   await user.click(await screen.findByRole("button", { name: "Delete note: First" }));
   await user.click(screen.getByRole("button", { name: "Delete note" }));
   expect(await screen.findByText(/Could not delete the note/)).toBeInTheDocument();
@@ -216,7 +233,7 @@ test("a failed delete keeps the note and shows an error", async () => {
 });
 
 test("signs out from the account menu", async () => {
-  const { user } = renderApp(ok([]));
+  const { user } = renderApp(list());
   await user.click(screen.getByRole("button", { name: "Account" }));
   expect(screen.getByText("a@example.com")).toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Sign out" }));

@@ -4,6 +4,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import InputBase from "@mui/material/InputBase";
 import Paper from "@mui/material/Paper";
+import { lengthProblem } from "../notesView";
 
 const EMPTY_NOTE = { title: "", content: "" };
 
@@ -17,6 +18,7 @@ function CreateArea({ onAdd }) {
   const contentRef = useRef(null);
 
   const isEmpty = !note.title.trim() && !note.content.trim();
+  const tooLong = lengthProblem(note);
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -25,7 +27,7 @@ function CreateArea({ onAdd }) {
 
   async function submitNote(event) {
     event.preventDefault();
-    if (isEmpty || saving.current) return;
+    if (isEmpty || tooLong || saving.current) return;
 
     saving.current = true;
     setSaving(true);
@@ -84,7 +86,7 @@ function CreateArea({ onAdd }) {
         inputRef={contentRef}
         inputProps={{ "aria-label": "Note" }}
       />
-      {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
+      {(tooLong || error) && <Alert severity="error" sx={{ mt: 1 }}>{tooLong || error}</Alert>}
       {isExpanded && (
         <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1, mt: 1 }}>
           {/* Offered only when there is no text to lose. */}
@@ -93,7 +95,7 @@ function CreateArea({ onAdd }) {
               Close
             </Button>
           )}
-          <Button type="submit" variant="contained" disabled={isSaving || isEmpty}>
+          <Button type="submit" variant="contained" disabled={isSaving || isEmpty || Boolean(tooLong)}>
             {isSaving ? "Saving…" : "Save note"}
           </Button>
         </Box>

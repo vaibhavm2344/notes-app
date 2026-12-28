@@ -8,6 +8,8 @@ async function request(path, options, action) {
   }
   if (res.ok) return res;
   if (res.status === 401) throw new Error("Your session has ended. Sign in again.");
+  if (res.status === 403) throw new Error("Your account does not have access. It may be suspended.");
+  if (res.status === 429) throw new Error("Too many requests. Wait a minute, then try again.");
   if (res.status === 413) throw new Error("This note is too large to save.");
   if (res.status === 409) {
     const { note } = await res.json();
@@ -23,10 +25,18 @@ async function request(path, options, action) {
   throw new Error(`Could not ${action}. Please try again.`);
 }
 
+// Loads every page, because search and sorting run in the browser for now.
 export async function getNotes() {
-  const res = await request("/api/notes", {}, "load your notes");
-  const data = await res.json();
-  return Array.isArray(data) ? data : [];
+  const notes = [];
+  let cursor = null;
+  do {
+    const query = new URLSearchParams({ limit: "100", ...(cursor && { cursor }) });
+    const res = await request(`/api/notes?${query}`, {}, "load your notes");
+    const page = await res.json();
+    notes.push(...page.notes);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return notes;
 }
 
 export async function createNote(note) {

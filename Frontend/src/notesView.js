@@ -32,6 +32,19 @@ export function selectNotes(notes, query, sort) {
     .sort(COMPARE[sort]);
 }
 
+// The server refuses longer text. These match Backend/models/Note.js.
+const TITLE_MAX = 300;
+const CONTENT_MAX = 50_000;
+
+// Says which part is too long, or returns "" when the note fits.
+export function lengthProblem({ title, content }) {
+  const tooLong = (name, length, max) =>
+    `The ${name} is ${(length - max).toLocaleString()} characters over the limit of ${max.toLocaleString()}.`;
+  if (title.length > TITLE_MAX) return tooLong("title", title.length, TITLE_MAX);
+  if (content.length > CONTENT_MAX) return tooLong("note", content.length, CONTENT_MAX);
+  return "";
+}
+
 export function formatDate(value) {
   const date = new Date(value);
   if (!value || Number.isNaN(date.getTime())) return "";

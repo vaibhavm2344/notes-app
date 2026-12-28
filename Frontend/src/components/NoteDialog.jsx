@@ -9,7 +9,7 @@ import DialogTitle from "@mui/material/DialogTitle";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { formatDate, wasEdited } from "../notesView";
+import { formatDate, lengthProblem, wasEdited } from "../notesView";
 import ConfirmDialog from "./ConfirmDialog";
 
 // Opens a note to read or edit. The parent gives it a new `key` for each note,
@@ -26,6 +26,7 @@ function NoteDialog({ note, open, onClose, onSave, onDelete }) {
 
   const isDirty = Boolean(base) && (draft.title !== base.title || draft.content !== base.content);
   const isEmpty = !draft.title.trim() && !draft.content.trim();
+  const tooLong = lengthProblem(draft);
   const latest = error?.latest;
 
   // Lets the browser warn before the tab closes with unsaved changes.
@@ -44,7 +45,7 @@ function NoteDialog({ note, open, onClose, onSave, onDelete }) {
   }
 
   async function save(revision) {
-    if (saving.current || isEmpty) return;
+    if (saving.current || isEmpty || tooLong) return;
     saving.current = true;
     setSaving(true);
     setError(null);
@@ -127,6 +128,11 @@ function NoteDialog({ note, open, onClose, onSave, onDelete }) {
               {wasEdited(base) && `, last edited ${formatDate(base.updated_at)}`}
             </Typography>
           </DialogContent>
+          {tooLong && (
+            <Alert severity="error" sx={{ mx: 3, mb: 1, flexShrink: 0 }}>
+              {tooLong}
+            </Alert>
+          )}
           {error && (
             <Alert severity={latest ? "warning" : "error"} sx={{ mx: 3, mb: 1, flexShrink: 0 }}>
               {error.message}
@@ -152,7 +158,7 @@ function NoteDialog({ note, open, onClose, onSave, onDelete }) {
             <Button color="inherit" onClick={requestClose} disabled={isSaving}>
               {isDirty ? "Cancel" : "Close"}
             </Button>
-            <Button type="submit" variant="contained" disabled={!isDirty || isEmpty || isSaving || Boolean(latest)}>
+            <Button type="submit" variant="contained" disabled={!isDirty || isEmpty || Boolean(tooLong) || isSaving || Boolean(latest)}>
               {isSaving ? "Saving…" : "Save changes"}
             </Button>
           </DialogActions>
