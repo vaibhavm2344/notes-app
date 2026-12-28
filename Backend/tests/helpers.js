@@ -1,6 +1,8 @@
 import { createHmac, createSign, generateKeyPairSync, randomBytes } from "node:crypto";
 import mongoose from "mongoose";
 import { createApp } from "../app.js";
+import Attachment from "../models/Attachment.js";
+import AttachmentData from "../models/AttachmentData.js";
 import AuditLog from "../models/AuditLog.js";
 import Label from "../models/Label.js";
 import Note from "../models/Note.js";
@@ -68,7 +70,7 @@ async function connect() {
 
 export async function startTestServer(options = {}) {
   await connect();
-  await Promise.all([Note.init(), User.init(), AuditLog.init(), Label.init()]);
+  await Promise.all([Note.init(), User.init(), AuditLog.init(), Label.init(), Attachment.init()]);
 
   const servers = [];
   async function listen(overrides = {}) {
@@ -83,7 +85,7 @@ export async function startTestServer(options = {}) {
   return {
     ...(await listen()),
     listen, // Starts a second app with other settings on the same database.
-    clear: () => Promise.all([Note.deleteMany({}), User.deleteMany({}), AuditLog.deleteMany({}), Label.deleteMany({})]),
+    clear: () => Promise.all([Attachment.deleteMany({}), AttachmentData.deleteMany({}), Note.deleteMany({}), User.deleteMany({}), AuditLog.deleteMany({}), Label.deleteMany({})]),
     async stop() {
       for (const server of servers) {
         server.closeAllConnections();

@@ -2,6 +2,9 @@ import dotenv from "dotenv";
 import mongoose from "mongoose";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { cleanUp } from "./services/attachments.js";
+
+const HOUR_MS = 60 * 60 * 1000;
 
 dotenv.config({ quiet: true });
 
@@ -11,6 +14,11 @@ try {
 
   await mongoose.connect(config.mongoUri);
   console.log(`MongoDB connected (database: ${mongoose.connection.name})`);
+
+  // Deletes files that no note uses any more. Safe if several servers do it.
+  const tidy = () => cleanUp().catch((err) => console.error("File clean-up failed:", err));
+  setInterval(tidy, HOUR_MS).unref();
+  tidy();
 
   const server = createApp(config).listen(config.port, (err) => {
     if (err) {

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test, { after, before, beforeEach, describe } from "node:test";
+import Attachment from "../models/Attachment.js";
+import AttachmentData from "../models/AttachmentData.js";
 import AuditLog from "../models/AuditLog.js";
 import Label from "../models/Label.js";
 import Note from "../models/Note.js";
@@ -145,6 +147,7 @@ describe("account deletion webhook", () => {
     await post(bob);
     for (const token of [alice, bob]) {
       await api.request("POST", "/api/labels", { token, body: { name: "Work" } });
+      await api.request("POST", "/api/attachments", { token, raw: "hello", headers: { "content-type": "application/octet-stream" } });
     }
   });
 
@@ -152,6 +155,8 @@ describe("account deletion webhook", () => {
     assert.equal((await send(signWebhook(deleted("user_alice")))).status, 204);
     assert.deepEqual((await Note.find()).map((n) => n.userId), ["user_bob"]);
     assert.deepEqual((await Label.find()).map((l) => l.userId), ["user_bob"]);
+    assert.deepEqual((await Attachment.find()).map((f) => f.userId), ["user_bob"]);
+    assert.equal(await AttachmentData.countDocuments(), 1);
     assert.equal((await get(alice)).status, 401);
     assert.equal((await post(alice)).status, 401);
     assert.equal((await User.findById("user_alice")).status, "deleted");

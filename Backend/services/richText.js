@@ -9,7 +9,7 @@ const NODES_MAX = 20_000;
 const HREF_MAX = 2_000;
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"]);
 
-const BLOCKS = ["paragraph", "heading", "bulletList", "orderedList", "taskList", "blockquote", "codeBlock", "horizontalRule"];
+const BLOCKS = ["paragraph", "heading", "bulletList", "orderedList", "taskList", "blockquote", "codeBlock", "horizontalRule", "image", "file"];
 const INLINE = ["text", "hardBreak"];
 
 // `children`: what a node may hold. `needs`: it cannot be empty. `first`: what
@@ -26,6 +26,9 @@ const NODES = {
   blockquote: { children: BLOCKS, needs: true },
   codeBlock: { children: ["text"], noMarks: true },
   horizontalRule: { children: [] },
+  // Uploaded files, named by their ID. Addresses of other sites cannot be used.
+  image: { children: [], attrs: ({ id, alt }) => ({ id: fileId(id), alt: label(alt, 300) }) },
+  file: { children: [], attrs: ({ id, name, size }) => ({ id: fileId(id), name: label(name, 120), size: integer(size, 1e9) }) },
   hardBreak: { children: [] },
 };
 
@@ -38,7 +41,9 @@ const refuse = () => {
 };
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const oneOf = (value, allowed) => (allowed.includes(value) ? value : refuse());
-const integer = (value) => (Number.isInteger(value) && value >= 0 && value <= 1_000_000 ? value : refuse());
+const integer = (value, max = 1_000_000) => (Number.isInteger(value) && value >= 0 && value <= max ? value : refuse());
+const label = (value, max) => (typeof (value ??= "") === "string" ? value.slice(0, max) : refuse());
+const fileId = (value) => (typeof value === "string" && /^[0-9a-f]{24}$/i.test(value) ? value.toLowerCase() : refuse());
 
 function cleanLink(href) {
   if (typeof href !== "string" || href.length > HREF_MAX) refuse();
@@ -66,6 +71,8 @@ function cleanMarks(marks) {
 export function cleanBody(input) {
   let count = 0;
   let length = 0;
+  const files = new Set();
+  let cover = null;
 
   function clean(node, depth, noMarks) {
     count += 1;
@@ -90,16 +97,19 @@ export function cleanBody(input) {
       if (!rule.children.includes(child?.type)) refuse();
       return clean(child, depth + 1, rule.noMarks);
     });
+    const attrs = rule.attrs?.(node.attrs ?? {});
+    if (node.type === "image" || node.type === "file") files.add(attrs.id);
+    if (node.type === "image") cover ??= attrs.id;
     return {
       type: node.type,
-      ...(rule.attrs && { attrs: rule.attrs(node.attrs ?? {}) }),
+      ...(attrs && { attrs }),
       ...(children.length > 0 && { content: children }),
     };
   }
 
   if (!isObject(input) || input.type !== "doc") refuse();
   const body = clean(input, 0, false);
-  return { body, length, text: toPlainText(body) };
+  return { body, length, text: toPlainText(body), files: [...files], cover, preview: startOf(body) };
 }
 
 // The same text without formatting, for search and previews.
@@ -120,9 +130,39 @@ function toPlainText(node) {
         return blocks(node.content);
       case "horizontalRule":
         return "———";
+      case "image":
+        return node.attrs.alt ? `[Photo: ${node.attrs.alt}]` : "[Photo]";
+      case "file":
+        return `[File: ${node.attrs.name}]`;
       default:
         return inline(node.content);
     }
   }
   return blocks(node.content);
+}
+
+const PREVIEW_CHARS = 400;
+const PREVIEW_BLOCKS = 12;
+
+// The first few lines with their formatting, for cards. Photos are left out,
+// because a card shows the first one by itself.
+export function startOf(body) {
+  let chars = PREVIEW_CHARS;
+  let blocks = PREVIEW_BLOCKS;
+
+  function cut(node) {
+    if (chars <= 0 || blocks <= 0 || node.type === "image") return null;
+    if (node.type === "text") {
+      const text = [...node.text].slice(0, chars).join("");
+      chars -= text.length;
+      return { ...node, text };
+    }
+    if (["paragraph", "heading", "codeBlock", "horizontalRule", "file"].includes(node.type)) blocks -= 1;
+    if (!node.content) return node;
+    const content = node.content.map(cut).filter(Boolean);
+    // A list or quote with nothing left in it would show as an empty mark.
+    if (content.length === 0) return null;
+    return { ...node, content };
+  }
+  return cut(body);
 }

@@ -16,6 +16,11 @@ const noteSchema = new mongoose.Schema(
     // Formatted text as a tree of nodes, checked by services/richText.js.
     // Notes from before the editor have none until they are edited.
     body: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Files shown in `body`.
+    attachmentIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
+    // The start of `body`, for cards, and the first photo in it.
+    previewBody: { type: mongoose.Schema.Types.Mixed, default: null },
+    coverId: { type: mongoose.Schema.Types.ObjectId, default: null },
     // Made by the client for each new note, so sending it twice adds one note.
     clientKey: { type: String },
 
@@ -39,6 +44,7 @@ noteSchema.index(
   { userId: 1, clientKey: 1 },
   { unique: true, partialFilterExpression: { clientKey: { $exists: true } } }
 );
+noteSchema.index({ attachmentIds: 1 });
 noteSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 });
 
 export default mongoose.models.Note || mongoose.model("Note", noteSchema);

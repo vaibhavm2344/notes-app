@@ -5,6 +5,7 @@ import helmet from "helmet";
 import { requireUser } from "./middleware/auth.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
 import { checkOrigin, createLimiters, DEFAULT_LIMITS } from "./middleware/security.js";
+import { createAttachmentRouter } from "./routes/attachments.js";
 import labelRoutes from "./routes/labels.js";
 import { createNoteRouter } from "./routes/notes.js";
 import trashRoutes from "./routes/trash.js";
@@ -16,7 +17,7 @@ const BODY_LIMIT = "2mb";
 
 // Builds the app without starting it, so tests can run it on their own port.
 // The order below matters: cheap checks first, then identity, then the routes.
-export function createApp({ allowedOrigins, clerk, trustProxy = 0, webhookSecret = "", trashDays = 30, limits = {} }) {
+export function createApp({ allowedOrigins, clerk, trustProxy = 0, webhookSecret = "", trashDays = 30, quotaMb = 100, limits = {} }) {
   const limiters = createLimiters({ ...DEFAULT_LIMITS, ...limits });
   const app = express();
   app.set("trust proxy", trustProxy);
@@ -36,6 +37,7 @@ export function createApp({ allowedOrigins, clerk, trustProxy = 0, webhookSecret
   app.use(checkOrigin(allowedOrigins));
   app.use(clerkMiddleware({ ...clerk, authorizedParties: allowedOrigins }));
   app.use("/api", requireUser, limiters.perUser, limiters.writesPerUser);
+  app.use("/api/attachments", createAttachmentRouter({ quotaMb }));
   app.use(express.json({ limit: BODY_LIMIT }));
 
   app.use("/api/notes", createNoteRouter({ trashDays }));

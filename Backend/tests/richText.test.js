@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
-import { cleanBody } from "../services/richText.js";
+import { cleanBody, startOf } from "../services/richText.js";
 
 const text = (value, ...marks) => ({ type: "text", ...(marks.length > 0 && { marks }), text: value });
 const node = (type, ...content) => ({ type, content });
 const p = (...content) => node("paragraph", ...content);
 const doc = (...content) => node("doc", ...content);
 const link = (href) => doc(p(text("x", { type: "link", attrs: { href } })));
+const FILE = "507f1f77bcf86cd799439011";
 const refused = (body) => assert.throws(() => cleanBody(body), { status: 400 });
 
 describe("allowed formatting", () => {
@@ -20,6 +21,8 @@ describe("allowed formatting", () => {
       node("blockquote", p(text("said"))),
       node("codeBlock", text("<script>alert(1)</script>")),
       { type: "horizontalRule" },
+      { type: "image", attrs: { id: FILE, alt: "A cat" } },
+      { type: "file", attrs: { id: FILE, name: "a.pdf", size: 10 } },
       { type: "paragraph" }
     );
     assert.deepEqual(cleanBody(body).body, body);
@@ -65,7 +68,7 @@ describe("dangerous or malformed input", () => {
   });
 
   test("unknown nodes and marks are refused", () => {
-    for (const type of ["image", "iframe", "script", "html", "table", "constructor", "__proto__", "toString", "", null, 5]) {
+    for (const type of ["img", "iframe", "script", "html", "table", "constructor", "__proto__", "toString", "", null, 5]) {
       refused(doc({ type }));
       refused(doc(p(text("x", { type }))));
     }
@@ -98,5 +101,44 @@ describe("dangerous or malformed input", () => {
     for (let i = 0; i < 5000; i += 1) deep = node("blockquote", deep);
     refused(doc(deep));
     refused(doc(...Array.from({ length: 20_001 }, () => ({ type: "paragraph" }))));
+  });
+});
+
+describe("photos and files", () => {
+  const image = (attrs) => ({ type: "image", attrs });
+  const other = "507f1f77bcf86cd799439012";
+
+  test("lists each file once, with the first photo as the cover", () => {
+    const pdf = { type: "file", attrs: { id: other, name: "bill.pdf", size: 5 } };
+    const result = cleanBody(doc(pdf, node("blockquote", image({ id: FILE })), image({ id: FILE, alt: "Cat" })));
+    assert.deepEqual([result.files, result.cover, result.length], [[other, FILE], FILE, 0]);
+    assert.equal(result.text, "[File: bill.pdf]\n[Photo]\n[Photo: Cat]");
+  });
+
+  test("addresses and extra settings cannot get in", () => {
+    for (const id of ["https://evil.example/x.png", "../x", "", null, 5, { $ne: 1 }, `${FILE}x`]) refused(doc(image({ id })));
+    refused(doc({ type: "image" }));
+    refused(doc(p(image({ id: FILE }))));
+    const { body } = cleanBody(doc(image({ id: FILE, src: "https://evil.example/x.png", onerror: "alert(1)" })));
+    assert.deepEqual(body.content[0].attrs, { id: FILE, alt: "" });
+  });
+});
+
+describe("previews", () => {
+  test("keep the formatting, leave out photos and stay short", () => {
+    const start = startOf(
+      doc(
+        { type: "image", attrs: { id: FILE, alt: "" } },
+        { type: "heading", attrs: { level: 1 }, content: [text("Title", { type: "bold" })] },
+        node("bulletList", node("listItem", p(text("x".repeat(390)))), node("listItem", p(text("yyyyyzz"))), node("listItem", p(text("gone")))),
+        node("codeBlock", text("gone"))
+      )
+    );
+    assert.deepEqual(start.content.map((n) => n.type), ["heading", "bulletList"]);
+    assert.deepEqual(start.content[0].content[0].marks, [{ type: "bold" }]);
+    assert.equal(start.content[1].content.length, 2);
+    assert.equal(start.content[1].content[1].content[0].content[0].text, "yyyyy");
+    assert.equal(startOf(doc(...Array.from({ length: 50 }, () => ({ type: "paragraph" })))).content.length, 12);
+    assert.equal(startOf(doc({ type: "image", attrs: { id: FILE, alt: "" } })), null);
   });
 });

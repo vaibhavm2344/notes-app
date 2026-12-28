@@ -1,6 +1,7 @@
 import Label from "../models/Label.js";
 import Note from "../models/Note.js";
 import User from "../models/User.js";
+import { removeAllFiles } from "./attachments.js";
 import { audit } from "./audit.js";
 
 const DUPLICATE_KEY = 11000;
@@ -26,5 +27,6 @@ export async function deleteAccount(id) {
   await User.updateOne({ _id: id }, { $set: { status: "deleted", role: "user" } }, { upsert: true });
   await Note.deleteMany({ userId: id });
   await Label.deleteMany({ userId: id });
+  await removeAllFiles(id);
   await audit(id, "user.deleted", id);
 }

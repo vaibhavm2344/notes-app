@@ -34,6 +34,8 @@ export function loadConfig(env = process.env) {
     webhookSecret: env.CLERK_WEBHOOK_SIGNING_SECRET || "",
     // How long a note stays in the trash before it is deleted for good.
     trashDays: readInteger(env, "TRASH_DAYS", { fallback: 30, min: 1, max: 365 }),
+    // How much space each person's files may take.
+    quotaMb: readInteger(env, "ATTACHMENTS_MB_PER_USER", { fallback: 100, min: 1, max: 100_000 }),
     warnings,
   };
 }

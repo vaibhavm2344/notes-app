@@ -145,7 +145,9 @@ function readCursor(sort, value) {
 // Only what a card shows. The full text is loaded when a note is opened.
 const SUMMARY = {
   title: 1, createdAt: 1, updatedAt: 1, __v: 1, pinned: 1, color: 1, labelIds: 1,
-  archivedAt: 1, trashedAt: 1, purgeAt: 1, titleKey: 1,
+  archivedAt: 1, trashedAt: 1, purgeAt: 1, titleKey: 1, previewBody: 1, coverId: 1,
+  // Only for notes from before previews were stored.
+  body: { $cond: [{ $ifNull: ["$previewBody", false] }, null, "$body"] },
   preview: { $substrCP: ["$content", 0, PREVIEW_MAX] },
 };
 

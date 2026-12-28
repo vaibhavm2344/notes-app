@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canOnNote, canOnPlatform, ROLES, visibleNotes } from "../policy.js";
+import { canOnAttachment, canOnNote, canOnPlatform, ROLES, visibleNotes } from "../policy.js";
 
 const person = (id, role = ROLES.USER, status = "active") => ({ id, role, status });
 const note = { userId: "alice" };
@@ -25,6 +25,14 @@ test("unknown actions, roles and statuses are denied", () => {
     assert.equal(canOnNote(user, "note:read", note), false);
     assert.equal(canOnPlatform(user, "users:list"), false);
   }
+});
+
+test("files open only for their owner", () => {
+  const file = { userId: "alice" };
+  assert.equal(canOnAttachment(person("alice"), "attachment:read", file), true);
+  assert.equal(canOnAttachment(person("alice"), "attachment:write", file), false);
+  assert.equal(canOnAttachment(person("alice", ROLES.USER, "suspended"), "attachment:read", file), false);
+  for (const role of Object.values(ROLES)) assert.equal(canOnAttachment(person("bob", role), "attachment:read", file), false);
 });
 
 test("platform actions follow the permission matrix", () => {

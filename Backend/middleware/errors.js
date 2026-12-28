@@ -10,7 +10,7 @@ export class ApiError extends Error {
 // Messages for client errors raised by express.json().
 const BODY_ERRORS = {
   "entity.parse.failed": "Request body is not valid JSON",
-  "entity.too.large": "Note is too large",
+  "entity.too.large": "Request is too large",
 };
 
 export function notFound(req, res) {

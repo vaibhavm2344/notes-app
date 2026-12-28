@@ -2,10 +2,11 @@ import { ApiError } from "../middleware/errors.js";
 import { COLORS } from "../models/colors.js";
 import Note, { CONTENT_MAX, TITLE_MAX } from "../models/Note.js";
 import { canOnNote, visibleNotes } from "../policy.js";
+import { checkAttachments, markUse, removeUnused } from "./attachments.js";
 import { audit } from "./audit.js";
 import { readLabelIds } from "./labels.js";
 import { PREVIEW_MAX, readListQuery } from "./listing.js";
-import { cleanBody } from "./richText.js";
+import { cleanBody, startOf } from "./richText.js";
 
 const NOTE_ID = /^[0-9a-f]{24}$/i;
 const CLIENT_KEY = /^[0-9a-f-]{36}$/;
@@ -19,6 +20,9 @@ const toSummary = (note) => ({
   id: note._id.toString(),
   title: note.title,
   preview: note.preview ?? note.content.slice(0, PREVIEW_MAX),
+  // Notes formatted before previews were stored get theirs made here.
+  preview_body: note.previewBody ?? (note.body ? startOf(note.body) : null),
+  cover_id: note.coverId?.toString() ?? null,
   created_at: note.createdAt,
   updated_at: note.updatedAt,
   revision: note.__v ?? 0,
@@ -39,7 +43,7 @@ function readFields(input) {
   if (typeof title !== "string" || typeof content !== "string") {
     throw new ApiError(400, "Title and content must be text");
   }
-  const text = body ? cleanBody(body) : { body: null, text: content, length: content.length };
+  const text = body ? cleanBody(body) : { body: null, text: content, length: content.length, files: [], cover: null, preview: null };
   if (!title.trim() && !text.text.trim()) throw new ApiError(400, "Note is empty");
   if (title.length > TITLE_MAX) {
     throw new ApiError(400, `Title is longer than ${TITLE_MAX} characters`);
@@ -47,7 +51,14 @@ function readFields(input) {
   if (text.length > CONTENT_MAX) {
     throw new ApiError(400, `Note is longer than ${CONTENT_MAX} characters`);
   }
-  return { title, content: text.text, body: text.body };
+  return {
+    title,
+    content: text.text,
+    body: text.body,
+    previewBody: text.preview,
+    coverId: text.cover,
+    attachmentIds: text.files,
+  };
 }
 
 // Loads a note and checks permission. A note the person cannot read gives the
@@ -97,8 +108,11 @@ export async function createNote(user, input) {
     throw new ApiError(400, "Invalid client key");
   }
   const labels = await readLabelIds(user, labelIds);
+  await checkAttachments(user, fields.attachmentIds);
   try {
-    return toResponse(await Note.create({ ...fields, labelIds: labels, clientKey, userId: user.id }));
+    const note = await Note.create({ ...fields, labelIds: labels, clientKey, userId: user.id });
+    await markUse([], fields.attachmentIds);
+    return toResponse(note);
   } catch (err) {
     if (err.code !== DUPLICATE_KEY) throw err;
     const existing = await Note.findOne({ ...visibleNotes(user), clientKey });
@@ -115,6 +129,7 @@ export async function updateNote(user, id, body) {
   const fields = readFields(body);
   const { revision } = body;
   if (!Number.isInteger(revision) || revision < 0) throw new ApiError(400, "Revision is required");
+  await checkAttachments(user, fields.attachmentIds);
 
   const updated = await Note.findOneAndUpdate(
     // A note stored without a revision counts as revision 0.
@@ -122,7 +137,10 @@ export async function updateNote(user, id, body) {
     { $set: fields, $inc: { __v: 1 } },
     { returnDocument: "after" }
   );
-  if (updated) return toResponse(updated);
+  if (updated) {
+    await markUse(note.attachmentIds, fields.attachmentIds);
+    return toResponse(updated);
+  }
 
   const current = await Note.findById(id);
   if (!current) throw new ApiError(404, "Not found");
@@ -199,11 +217,15 @@ export async function deleteNote(user, id) {
     trashedAt: { $ne: null },
   });
   if (deletedCount === 0) throw new ApiError(400, "Move the note to the trash first");
+  await removeUnused(note.attachmentIds);
   await audit(user.id, "note.deleted", id);
 }
 
 export async function emptyTrash(user) {
-  const { deletedCount } = await Note.deleteMany({ ...visibleNotes(user), trashedAt: { $ne: null } });
+  const filter = { ...visibleNotes(user), trashedAt: { $ne: null } };
+  const files = await Note.distinct("attachmentIds", filter);
+  const { deletedCount } = await Note.deleteMany(filter);
+  await removeUnused(files);
   if (deletedCount > 0) await audit(user.id, "trash.emptied", user.id);
   return { deleted: deletedCount };
 }
