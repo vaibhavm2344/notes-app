@@ -2,6 +2,7 @@ import React, { memo, useState } from "react";
 import ArchiveIcon from "@mui/icons-material/ArchiveOutlined";
 import DeleteIcon from "@mui/icons-material/DeleteOutlined";
 import DeleteForeverIcon from "@mui/icons-material/DeleteForeverOutlined";
+import FolderIcon from "@mui/icons-material/FolderOutlined";
 import EditIcon from "@mui/icons-material/EditOutlined";
 import LabelIcon from "@mui/icons-material/LabelOutlined";
 import MoreIcon from "@mui/icons-material/MoreVert";
@@ -46,7 +47,7 @@ function Action({ tip, name = tip, title, icon, hover = "primary.main", ...props
   );
 }
 
-function Note({ note, labels, headingLevel = "h2", isList, showArchived = false, actions }) {
+function Note({ note, labels, folderName = "", headingLevel = "h2", isList, showArchived = false, actions }) {
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [hasMenu, setHasMenu] = useState(false); // Made on first use.
   const title = note.title.trim();
@@ -117,6 +118,12 @@ function Note({ note, labels, headingLevel = "h2", isList, showArchived = false,
           {note.preview}
         </Typography>
       )}
+      {folderName && (
+        <Typography variant="body2" color="text.secondary" sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 1.25 }}>
+          <FolderIcon titleAccess="Folder:" fontSize="small" />
+          <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folderName}</Box>
+        </Typography>
+      )}
       {noteLabels.length > 0 && (
         <Box sx={{ mt: 1.25 }}>
           <LabelTags labels={noteLabels} max={LABELS_SHOWN} />
@@ -164,6 +171,10 @@ function Note({ note, labels, headingLevel = "h2", isList, showArchived = false,
           <MenuItem onClick={choose(actions.toggleArchive)}>
             <ListItemIcon>{note.archived ? <UnarchiveIcon /> : <ArchiveIcon />}</ListItemIcon>
             {note.archived ? "Move out of archive" : "Archive"}
+          </MenuItem>
+          <MenuItem onClick={choose(actions.chooseFolder)}>
+            <ListItemIcon><FolderIcon /></ListItemIcon>
+            Folder
           </MenuItem>
           <MenuItem onClick={choose(actions.chooseLabels)}>
             <ListItemIcon><LabelIcon /></ListItemIcon>

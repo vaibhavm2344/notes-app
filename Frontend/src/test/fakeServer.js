@@ -5,14 +5,14 @@ const VIEW = (n) => (n.trashed_at ? "trash" : n.archived ? "archive" : "active")
 
 export const makeNote = (id, title, content = "", extra = {}) => ({
   id, title, content, body: null, preview_body: null, cover_id: null, preview: content, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", revision: 0,
-  pinned: false, color: "none", label_ids: [], archived: false, trashed_at: null, purge_at: null, ...extra,
+  pinned: false, color: "none", label_ids: [], folder_id: null, archived: false, trashed_at: null, purge_at: null, ...extra,
 });
 
 // Stands in for the API and answers like it does. `failNext` makes the next
 // matching request fail, with a status code, a body, "offline", or "lost answer"
 // (the change is made, but the reply never arrives).
-export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}) {
-  const db = { notes: structuredClone(notes), labels: structuredClone(labels) };
+export function startFakeServer({ notes = [], labels = [], folders = [], versions = [], pageSize = 100 } = {}) {
+  const db = { notes: structuredClone(notes), labels: structuredClone(labels), folders: structuredClone(folders), versions };
   const calls = [];
   const failures = [];
   const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
@@ -31,6 +31,26 @@ export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}
       db.labels = db.labels.filter((l) => l !== label);
       return reply("OK");
     }
+    if (resource === "folders") {
+      const folder = db.folders.find((f) => f.id === id);
+      if (method === "GET") return reply({ folders: db.folders });
+      if (method === "POST") {
+        db.folders.push({ id: `folder-${db.folders.length + 1}`, name: body.name, parent_id: body.parentId });
+        return reply(db.folders.at(-1));
+      }
+      if (method === "PATCH") return reply(Object.assign(folder, body.name && { name: body.name }, "parentId" in body && { parent_id: body.parentId }));
+      db.folders = db.folders.filter((f) => f !== folder);
+      for (const n of db.notes) if (n.folder_id === id) n.folder_id = folder.parent_id;
+      return reply({ moved_to: folder.parent_id });
+    }
+    if (action === "versions") {
+      const version = db.versions.find((v) => String(v.revision) === url.pathname.split("/")[5]);
+      if (method === "POST") {
+        const note = db.notes.find((n) => n.id === id);
+        return reply(Object.assign(note, { title: version.title, content: version.content, body: version.body, revision: note.revision + 1 }));
+      }
+      return reply(version ?? { versions: db.versions });
+    }
     if (resource === "trash") {
       db.notes = db.notes.filter((n) => !n.trashed_at);
       return reply({ deleted: 1 });
@@ -45,6 +65,7 @@ export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}
         (n) =>
           (ask.view === "all" ? VIEW(n) !== "trash" : VIEW(n) === ask.view) &&
           (!ask.label || n.label_ids.includes(ask.label)) &&
+          (!ask.folder || n.folder_id === ask.folder) &&
           (!ask.from || n.created_at >= ask.from) &&
           (!ask.to || n.created_at < ask.to) &&
           words.every((w) => `${n.title} ${n.content}`.toLowerCase().includes(w))
@@ -58,11 +79,11 @@ export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}
       });
     }
     if (method === "POST" && !id) {
-      const { labelIds: label_ids, clientKey, ...text } = body;
+      const { labelIds: label_ids, folderId: folder_id, clientKey, ...text } = body;
       const known = db.notes.find((n) => n.clientKey === clientKey);
       if (known) return reply({ ...known, repeated: true });
       const content = measure(text.body).text;
-      db.notes.push({ ...makeNote(`new-${db.notes.length}`), ...text, content, preview: content, preview_body: text.body, label_ids, clientKey });
+      db.notes.push({ ...makeNote(`new-${db.notes.length}`), ...text, content, preview: content, preview_body: text.body, label_ids, folder_id, clientKey });
       return reply(db.notes.at(-1));
     }
     if (!note) return reply({ error: "Not found" }, 404);
@@ -71,8 +92,8 @@ export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}
     }
     if (action === "restore") return reply(Object.assign(note, { trashed_at: null, purge_at: null }));
     if (method === "PATCH") {
-      const { labelIds, ...rest } = body;
-      return reply(Object.assign(note, rest, labelIds && { label_ids: labelIds }, rest.archived && { pinned: false }));
+      const { labelIds, folderId, ...rest } = body;
+      return reply(Object.assign(note, rest, labelIds && { label_ids: labelIds }, folderId !== undefined && { folder_id: folderId }, rest.archived && { pinned: false }));
     }
     if (method === "PUT") {
       if (body.revision !== note.revision) return reply({ error: "Note has changed", note }, 409);

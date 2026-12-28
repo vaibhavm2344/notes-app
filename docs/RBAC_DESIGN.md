@@ -17,7 +17,9 @@ A platform role never opens someone else's notes.
 
 Photos and files open only for the person who uploaded them. Sharing a note in Phase 6 will have to extend that rule.
 
-Labels are personal. Only the person who made one can see, change or use it.
+Labels and folders are personal. Only the person who made one can see, change or use it.
+
+The history of a note follows the note: whoever may read the note may read it, and restoring needs the right to edit.
 
 Editor and Viewer are added with sharing in Phase 6. That means adding rows to the policy, not new checks in each route.
 

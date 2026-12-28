@@ -17,7 +17,8 @@ MongoDB, through Mongoose. Models are in `Backend/models`.
 | `clientKey` | Random key from the client, so a repeated request makes one note |
 | `createdAt`, `updatedAt` | Set automatically |
 | `__v` | Revision number, raised by each edit |
-| `pinned`, `color`, `labelIds` | How the note is organized |
+| `pinned`, `color`, `labelIds`, `folderId` | How the note is organized |
+| `versionedAt`, `editedBy` | When its text was last put in the history, and who wrote the present text |
 | `archivedAt`, `trashedAt` | Set while the note is in the archive or trash |
 | `purgeAt` | Set only in the trash. MongoDB deletes the note after this time |
 
@@ -37,6 +38,25 @@ Search looks through one person's notes only, found by the first index. It match
 | `nameKey` | The name in lower case |
 
 Unique index: `userId, nameKey`, so two requests at once cannot make the same label twice.
+
+**folders**
+
+| Field | Notes |
+|---|---|
+| `userId`, `name`, `nameKey` | As for labels |
+| `parentId` | The folder it is in, or `null` |
+
+Unique index: `userId, parentId, nameKey`.
+
+**noteversions**
+
+| Field | Notes |
+|---|---|
+| `noteId`, `revision` | Which note, and its revision number at the time |
+| `authorId`, `savedAt` | Who wrote the text, and when |
+| `title`, `content`, `body`, `previewBody`, `coverId`, `attachmentIds` | The text as it was |
+
+Unique index: `noteId, revision`. Up to 50 per note. They are deleted with the note. When MongoDB empties the trash by itself, the hourly job removes them.
 
 **users**
 
@@ -61,7 +81,7 @@ Actions: `user.created`, `user.deleted`, `note.deleted`, `trash.emptied`, and `n
 | Field | Notes |
 |---|---|
 | `userId`, `name`, `type`, `size` | In `attachments`. `type` is worked out from the bytes |
-| `unusedSince` | Set while no note shows the file. It is deleted a day later |
+| `unusedSince` | Set while no note, or version in a history, shows the file. It is deleted a day later |
 | `data` | The bytes, in `attachmentdata` under the same ID |
 
 An hourly job in the server deletes unused files.
@@ -69,6 +89,12 @@ An hourly job in the server deletes unused files.
 ### Why files are in MongoDB
 
 This needs no extra service or account, and files are private from the start. The cost is space: files count towards the size of the database plan and its backups. If that gets tight, move the bytes to a storage service such as Amazon S3 or Cloudflare R2. Only `services/attachments.js` reads and writes them, so nothing else would change.
+
+## Folders and history migration
+
+Nothing needs converting. Notes without the new fields are in no folder. A note's history starts with its first edit after the update; its text from before that edit is kept. Starting the server adds the two collections and their indexes.
+
+**Rollback to the attachments version:** that code ignores folders and history, and no note text is lost. Its hourly job does not know about history, so it deletes photos and files that only an old version shows. Notes themselves keep theirs. To remove the new data as well, drop `folders` and `noteversions`.
 
 ## Attachments migration
 

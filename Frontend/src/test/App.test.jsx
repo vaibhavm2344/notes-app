@@ -319,6 +319,7 @@ test("on a conflict, saves nothing until you choose your version", async () => {
   expect(server.writes()).toHaveLength(1);
   expect(server.db.notes[0].title).toBe("Changed elsewhere");
   await user.click(button("Save my version"));
+  await waitFor(() => expect(server.writes().at(-1).body.keepCurrent).toBe(true));
   await waitFor(() => expect(status()).toBe("Saved"));
   expect(server.db.notes[0]).toMatchObject({ title: "Firstxy", revision: 5 });
 });
@@ -529,6 +530,104 @@ test("deleting a label asks first, keeps its notes, and leaves its page", async 
 test("an address with an unknown label explains itself", async () => {
   open({ notes: [first] }, { path: "/label/gone" });
   expect(await screen.findByRole("heading", { name: "This label no longer exists" })).toBeInTheDocument();
+});
+
+// ---------- Folders ----------
+
+const college = { id: "c", name: "College", parent_id: null };
+const maths = { id: "m", name: "Maths", parent_id: "c" };
+
+test("folders are listed as a tree, and a folder page starts notes inside it", async () => {
+  const { server, user } = open({ notes: [{ ...first, folder_id: "m" }, second], folders: [maths, college] });
+  expect(await screen.findByText("College / Maths")).toBeInTheDocument();
+  const links = within(screen.getByRole("list", { name: "Folders" })).getAllByRole("link");
+  expect(links.map((l) => l.getAttribute("aria-label"))).toEqual(["College", "College / Maths"]);
+  await user.click(links[1]);
+  expect(await screen.findByRole("heading", { name: "College / Maths" })).toBeInTheDocument();
+  await waitFor(() => expect(cards()).toEqual(["First"]));
+  await user.click(button("Write a note"));
+  await user.type(await screen.findByLabelText("Note"), "Algebra");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(server.db.notes.at(-1).folder_id).toBe("m");
+});
+
+test("moves a note to a folder made on the spot, and it leaves the old folder's page", async () => {
+  const { server, user } = open({ notes: [{ ...first, folder_id: "c" }], folders: [college] }, { path: "/folder/c" });
+  await chooseFromMenu(user, "First", "Folder");
+  expect(await screen.findByRole("radio", { name: "College" })).toBeChecked();
+  await user.type(screen.getByLabelText("New folder"), "Home");
+  await user.click(button("Move here"));
+  expect(await screen.findByRole("heading", { name: "No notes in “College”" })).toBeInTheDocument();
+  expect(server.db.notes[0].folder_id).toBe("folder-2");
+});
+
+test("a folder cannot be put inside itself, and deleting one keeps its notes", async () => {
+  const { server, user } = open({ notes: [{ ...first, folder_id: "m" }], folders: [college, maths] }, { path: "/folder/m" });
+  await user.click(await findButton("Edit folders"));
+  const dialog = within(await screen.findByRole("dialog", { name: "Folders" }));
+  await user.click(dialog.getAllByRole("combobox", { name: "Is in" })[0]);
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["No other folder"]);
+  await user.keyboard("{Escape}");
+  await user.clear(dialog.getByLabelText("Name of College"));
+  await user.type(dialog.getByLabelText("Name of College"), "School{Enter}");
+  await user.click(await dialog.findByRole("button", { name: "Delete folder: School / Maths" }));
+  expect(await screen.findByText(/The notes stay, and move to the folder above/)).toBeInTheDocument();
+  await user.click(button("Delete folder"));
+  await waitFor(() => expect(server.db.folders).toHaveLength(1));
+  await user.click(await findButton("Done"));
+  expect(await screen.findByRole("heading", { name: "School" })).toBeInTheDocument();
+  await waitFor(() => expect(cards()).toEqual(["First"]));
+});
+
+// ---------- Templates ----------
+
+test("a template fills a new note, which is saved with Done but not with Escape", async () => {
+  const { server, user } = open();
+  await user.click(await findButton("Templates"));
+  await user.click(await findButton(/^Meeting notes/));
+  expect((await screen.findByLabelText("Note")).value).toContain("Agenda");
+  expect(screen.getByLabelText("Title").value).toMatch(/^Meeting, /);
+  await user.keyboard("{Escape}");
+  await editorGone();
+  expect(server.writes()).toEqual([]);
+
+  await user.click(button("Templates"));
+  await user.click(await findButton(/^Project plan/));
+  await screen.findByLabelText("Note");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(server.db.notes[0].title).toBe("Project: ");
+});
+
+// ---------- History ----------
+
+const old = { revision: 2, title: "Before", content: "Old text", preview: "Old text", body: null, saved_at: "2026-01-01T10:00:00Z" };
+
+test("shows an earlier version and puts it back, after saving what was typed", async () => {
+  const { server, user } = open({ notes: [first], versions: [old] });
+  await user.click(await findButton("First"));
+  await user.type(await screen.findByLabelText("Note"), "!");
+  await user.click(button("History"));
+  const history = within(await screen.findByRole("dialog", { name: "Earlier versions" }));
+  await waitFor(() => expect(history.getByLabelText("Note")).toHaveValue("Old text"));
+  expect(history.getByLabelText("Note")).toHaveAttribute("readonly");
+  await user.click(button("Restore this version", history));
+  await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue("Before"));
+  expect(screen.getByLabelText("Note")).toHaveValue("Old text");
+  expect(server.writes().map((c) => c.method)).toEqual(["PUT", "POST"]);
+  expect(server.writes()[1].body).toEqual({ revision: 1 });
+  await user.click(button("Done"));
+  await editorGone();
+  expect(cards()).toEqual(["Before"]);
+});
+
+test("explains when there are no earlier versions", async () => {
+  const { user } = open({ notes: [first] });
+  await user.click(await findButton("First"));
+  await user.click(await findButton("History"));
+  expect(await screen.findByText(/There are none yet/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Restore this version" })).not.toBeInTheDocument();
 });
 
 // ---------- Moving around ----------

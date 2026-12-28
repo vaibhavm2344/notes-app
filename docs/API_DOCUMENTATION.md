@@ -8,9 +8,9 @@ All paths start with `/api` and use JSON. The browser sends Clerk's session cook
 |---|---|---|
 | `GET /api/notes` | Lists, searches and filters your notes. See below | 200, `{ notes, nextCursor, total }` |
 | `GET /api/notes/:id` | Opens one note with its full text | 200, the note |
-| `POST /api/notes` | Creates a note from `title`, `body` and, if wanted, `labelIds` and `clientKey` | 200, the note |
+| `POST /api/notes` | Creates a note from `title`, `body` and, if wanted, `labelIds`, `folderId` and `clientKey` | 200, the note |
 | `PUT /api/notes/:id` | Replaces `title` and `body`; needs `revision` | 200, the note |
-| `PATCH /api/notes/:id` | Changes any of `pinned`, `archived`, `color`, `labelIds` | 200, the note |
+| `PATCH /api/notes/:id` | Changes any of `pinned`, `archived`, `color`, `labelIds`, `folderId` (`null` for no folder) | 200, the note |
 | `POST /api/notes/:id/trash` | Moves the note to the trash | 200, the note |
 | `POST /api/notes/:id/restore` | Puts it back where it was | 200, the note |
 | `DELETE /api/notes/:id` | Deletes a note for good. Works only from the trash | 200 |
@@ -31,6 +31,7 @@ A note looks like this:
   "pinned": false,
   "color": "none",
   "label_ids": [],
+  "folder_id": null,
   "archived": false,
   "trashed_at": null,
   "purge_at": null
@@ -55,6 +56,7 @@ A note looks like this:
 | `view` | `active` (default), `archive`, `all` (both of these) or `trash` |
 | `q` | Words to find, up to 10. Each must appear in the title, the text or a label's name |
 | `label` | Only notes with this label ID |
+| `folder` | Only notes in this folder ID, or in folders inside it |
 | `from`, `to` | Created at or after, and before. Full date and time with a time zone |
 | `sort` | `newest` (default), `oldest`, `edited` or `title` |
 | `limit` | 1 to 100, default 50 |
@@ -73,6 +75,30 @@ A note looks like this:
 
 Names have up to 50 characters and are unique per person, ignoring capitals; a repeat gets 409. Each person can have 100 labels.
 
+## Folders
+
+| Method and path | Does | Success |
+|---|---|---|
+| `GET /api/folders` | Lists your folders | 200, `{ folders }` |
+| `POST /api/folders` | Creates one from `name` and, if wanted, `parentId` | 200, `{ id, name, parent_id }` |
+| `PATCH /api/folders/:id` | Changes `name` or `parentId` (`null` for the top) | 200, the folder |
+| `DELETE /api/folders/:id` | Deletes it and the folders inside it. Their notes move to the folder above | 200, `{ moved_to }` |
+
+A note is in one folder or none. Names have up to 50 characters and are unique within the folder they are in, ignoring capitals; a repeat gets 409. Folders can be 5 levels deep, and each person can have 200. A folder cannot go inside itself.
+
+## Note history
+
+| Method and path | Does | Success |
+|---|---|---|
+| `GET /api/notes/:id/versions` | Lists earlier versions, newest first | 200, `{ versions }` with `revision`, `title`, `preview`, `saved_at`, `author_id` |
+| `GET /api/notes/:id/versions/:revision` | Opens one | 200, the same with `content` and `body` |
+| `POST /api/notes/:id/versions/:revision/restore` | Puts its text back; needs the note's current `revision` | 200, the note |
+
+- Autosave runs every second or so, so the server keeps one version per 10 minutes of editing, and the newest 50 per note.
+- Restoring first keeps the text it replaces, so it can be undone. Labels, folder and color do not change.
+- `PUT /api/notes/:id` with `keepCurrent: true` always keeps the replaced text. The app sends it when someone chooses their own text after a conflict.
+- A note in the trash can show its history, but nothing can be restored until the note is.
+
 ## Photos and files
 
 | Method and path | Does | Success |
@@ -82,11 +108,11 @@ Names have up to 50 characters and are unique per person, ignoring capitals; a r
 
 - **Kinds:** PNG, JPEG, GIF, WebP, PDF, Word, Excel, PowerPoint (without macros) and plain text. The server decides from the file's contents, not from its name or the type the browser claims. SVG and HTML are only ever treated as plain text.
 - **Size:** 10 MB per file, and 100 MB per person unless `ATTACHMENTS_MB_PER_USER` says otherwise.
-- **Unused files** are deleted a day after the last note stopped showing them, or at once when that note is deleted for good.
+- **Unused files** are deleted a day after the last note, or version in a note's history, stopped showing them, or at once when that note is deleted for good.
 
 ## Account events
 
-`POST /api/webhooks/clerk` exists only when `CLERK_WEBHOOK_SIGNING_SECRET` is set. It accepts events signed by Clerk. `user.deleted` blocks the account and deletes its notes, labels and files for good. Other events are ignored.
+`POST /api/webhooks/clerk` exists only when `CLERK_WEBHOOK_SIGNING_SECRET` is set. It accepts events signed by Clerk. `user.deleted` blocks the account and deletes its notes, history, folders, labels and files for good. Other events are ignored.
 
 ## Errors
 
@@ -98,7 +124,7 @@ Every error is `{ "error": "message" }`, with no internal details.
 | 401 | Not signed in, or the session has ended |
 | 403 | The account is suspended, or the request came from an unknown website |
 | 404 | No such note, or it is not yours |
-| 409 | The note changed after you loaded it, or the label name is taken |
+| 409 | The note changed after you loaded it, or the label or folder name is taken |
 | 413 | The request is larger than 2 MB |
 | 429 | Too many requests |
 

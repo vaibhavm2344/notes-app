@@ -27,6 +27,7 @@ function AppRoutes() {
         <Route path="/archive" element={null} />
         <Route path="/trash" element={null} />
         <Route path="/label/:labelId" element={null} />
+        <Route path="/folder/:folderId" element={null} />
       </Route>
       {/* "/*" lets Clerk use sub-pages such as /login/factor-one. */}
       <Route path="/login/*" element={<AuthSwitch signedIn={home} signedOut={<Login />} />} />

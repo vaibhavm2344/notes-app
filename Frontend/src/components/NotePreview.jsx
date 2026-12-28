@@ -43,7 +43,7 @@ function Block({ node }) {
     case "bulletList":
     case "orderedList":
       return (
-        <Box component={node.type === "bulletList" ? "ul" : "ol"} start={node.attrs?.start} sx={{ m: 0, pl: 3 }}>
+        <Box component={node.type === "bulletList" ? "ul" : "ol"} start={node.attrs?.start} sx={{ m: 0, pl: 3, ...(node.type === "bulletList" && { listStyleType: "disc" }) }}>
           {node.content.map((item, i) => <li key={i}><Blocks nodes={item.content} /></li>)}
         </Box>
       );

@@ -4,6 +4,8 @@ import { cleanBody, SUPPORTED } from "../../../Backend/services/richText.js";
 import { bodyFromText, isSameBody, linkFromInput, measure, safeLink } from "../editor/content";
 import { extensions } from "../editor/extensions";
 import { countText, dayRange, sortNotes } from "../notesView";
+import { insideOf, toTree } from "../folders";
+import { TEMPLATES } from "../templates";
 import { makeNote } from "./fakeServer";
 
 test("the server accepts everything the editor can make", () => {
@@ -58,4 +60,22 @@ test("a day range covers both days completely, in local time", () => {
   expect(new Date(to) - new Date(from)).toBe(24 * 60 * 60 * 1000);
   expect(new Date(from).getHours()).toBe(0);
   expect(dayRange({ from: "", to: "" })).toEqual({ from: "", to: "" });
+});
+
+test("the server accepts every template", () => {
+  expect(TEMPLATES.map((t) => t.name)).toEqual(["Meeting notes", "Daily journal", "Study notes", "Project plan", "Weekly plan", "Personal note"]);
+  for (const { make } of TEMPLATES) {
+    const { body } = make();
+    expect(isSameBody(cleanBody(body).body, body)).toBe(true);
+  }
+});
+
+test("folders: sorts the tree by name, and copes with missing parents and loops", () => {
+  const f = (id, name, parent_id = null) => ({ id, name, parent_id });
+  const folders = [f("b", "beta"), f("a2", "Item 10", "a"), f("a", "Alpha"), f("a1", "Item 9", "a"), f("x", "Lost", "gone"), f("p", "P", "q"), f("q", "Q", "p")];
+  expect(toTree(folders).map((t) => [t.depth, t.fullName])).toEqual([
+    [0, "Alpha"], [1, "Alpha / Item 9"], [1, "Alpha / Item 10"], [0, "beta"], [0, "Lost"],
+  ]);
+  expect([...insideOf(folders, "a")]).toEqual(["a", "a2", "a1"]);
+  expect([...insideOf(folders, "p")]).toEqual(["p", "q"]);
 });

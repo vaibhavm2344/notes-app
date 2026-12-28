@@ -1,4 +1,6 @@
-import React, { lazy, Suspense, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
+import FolderIcon from "@mui/icons-material/FolderOutlined";
+import HistoryIcon from "@mui/icons-material/History";
 import LabelIcon from "@mui/icons-material/LabelOutlined";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -14,11 +16,11 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import { useNoteDraft } from "../hooks/useNoteDraft";
 import { countText, formatDate, wasEdited } from "../notesView";
 import ConfirmDialog from "./ConfirmDialog";
+import HistoryDialog from "./HistoryDialog";
 import LabelTags from "./LabelTags";
+import LazyEditor from "./LazyEditor";
+import NoteFolderDialog from "./NoteFolderDialog";
 import NoteLabelsDialog from "./NoteLabelsDialog";
-
-// Loaded when a note is first opened, because the editor is large.
-const RichTextEditor = lazy(() => import("../editor/RichTextEditor"));
 
 const STATUS_TEXT = {
   saved: "Saved",
@@ -74,18 +76,19 @@ function SaveProblem({ draft }) {
 // Opens a note to read or edit, or starts a new one when `noteId` is null.
 // The parent gives it a new `key` each time, so it always starts fresh.
 function NoteDialog({
-  noteId, labelIds = [], labels, isTrashed = false, open, onClose, onSaved, onTrash, onRestore, onCreateLabel,
+  noteId, start, labels, folders, isTrashed = false, open, onClose, onSaved, onTrash, onRestore, onCreateLabel, onCreateFolder,
 }) {
   const isPhone = useMediaQuery((theme) => theme.breakpoints.down("sm"));
-  const draft = useNoteDraft({ noteId, labelIds, isReadOnly: isTrashed, onSaved });
+  const draft = useNoteDraft({ noteId, start, isReadOnly: isTrashed, onSaved });
   const { load, note, status } = draft;
   const [isClosing, setClosing] = useState(false);
   const [isAsking, setAsking] = useState(false);
-  const [labelsKey, setLabelsKey] = useState(0); // Above 0 while choosing labels.
+  const [panel, setPanel] = useState(null); // labels | folder | history
   const uploads = useRef(new Set());
   const isReady = load.state === "ready";
   const noteLabels = labels.filter((label) => draft.labelIds.includes(label.id));
-  const isUntouchedNew = !note && draft.isBlank;
+  const isBlankNew = !note && draft.isBlank;
+  const folder = folders.find((f) => f.id === draft.folderId);
 
   function trackUpload(work) {
     uploads.current.add(work);
@@ -100,12 +103,18 @@ function NoteDialog({
   // Saves what is left first, and asks only if that is not possible.
   async function requestClose() {
     if (isClosing) return;
-    if (!isReady || (isUntouchedNew && uploads.current.size === 0)) return onClose();
+    if (!isReady || (!note && uploads.current.size === 0 && (isBlankNew || !draft.isDirty()))) return onClose();
     setClosing(true);
     const isSaved = await saveAll();
     setClosing(false);
     if (isSaved) onClose();
     else setAsking(true);
+  }
+
+  // "Done" keeps a template that was not filled in; Escape leaves it.
+  function finish() {
+    if (start.template && draft.isUntouchedNew) draft.touch();
+    return requestClose();
   }
 
   async function moveToTrash() {
@@ -169,7 +178,7 @@ function NoteDialog({
             </Alert>
           )}
           {isReady && (
-            <Suspense fallback={<Loading />}>
+            <>
               <TextField
                 fullWidth
                 margin="dense"
@@ -179,18 +188,28 @@ function NoteDialog({
                 sx={{ mb: 2 }}
                 slotProps={{ htmlInput: { readOnly: isTrashed }, input: { sx: { fontWeight: 700 } } }}
               />
-              <RichTextEditor
+              <LazyEditor
                 key={draft.initial.key}
                 initialBody={draft.initial.body}
                 isReadOnly={isTrashed}
-                autoFocus={!noteId}
+                autoFocus={!noteId && !start.template}
                 onChange={draft.setBody}
                 onBusy={trackUpload}
               />
               <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mt: 1 }}>
                 {!isTrashed && (
-                  <Button variant="outlined" size="small" startIcon={<LabelIcon />} aria-haspopup="dialog" onClick={() => setLabelsKey((n) => n + 1)}>
-                    Labels
+                  <>
+                    <Button variant="outlined" size="small" startIcon={<FolderIcon />} aria-haspopup="dialog" onClick={() => setPanel("folder")}>
+                      {folder ? `Folder: ${folder.fullName}` : "Folder"}
+                    </Button>
+                    <Button variant="outlined" size="small" startIcon={<LabelIcon />} aria-haspopup="dialog" onClick={() => setPanel("labels")}>
+                      Labels
+                    </Button>
+                  </>
+                )}
+                {note && (
+                  <Button variant="outlined" size="small" startIcon={<HistoryIcon />} aria-haspopup="dialog" onClick={() => setPanel("history")}>
+                    History
                   </Button>
                 )}
                 {noteLabels.length > 0 && <LabelTags labels={noteLabels} />}
@@ -202,7 +221,7 @@ function NoteDialog({
                 </Typography>
                 <Typography variant="body2" color="text.secondary">{countText(draft.current)}</Typography>
               </Box>
-            </Suspense>
+            </>
           )}
         </DialogContent>
         {isReady && !isTrashed && <SaveProblem draft={draft} />}
@@ -213,20 +232,32 @@ function NoteDialog({
           {note && !isTrashed && (
             <Button color="error" sx={{ mr: "auto" }} onClick={moveToTrash} disabled={isClosing}>Delete</Button>
           )}
-          <Button variant="contained" onClick={requestClose} disabled={isClosing}>
+          <Button variant="contained" onClick={finish} disabled={isClosing}>
             {isClosing ? "Saving…" : "Done"}
           </Button>
         </DialogActions>
       </Dialog>
-      {labelsKey > 0 && (
+      {panel === "history" && open && (
+        <HistoryDialog noteId={note.id} isReadOnly={isTrashed} onClose={() => setPanel(null)} onRestore={draft.restore} />
+      )}
+      {panel === "folder" && (
+        <NoteFolderDialog
+          open={open}
+          folderId={draft.folderId}
+          folders={folders}
+          onClose={() => setPanel(null)}
+          onCreateFolder={onCreateFolder}
+          onSave={(folderId) => draft.organize({ folderId })}
+        />
+      )}
+      {panel === "labels" && (
         <NoteLabelsDialog
-          key={labelsKey}
           open={open}
           labelIds={draft.labelIds}
           labels={labels}
-          onClose={() => setLabelsKey(0)}
+          onClose={() => setPanel(null)}
           onCreateLabel={onCreateLabel}
-          onSave={draft.setLabels}
+          onSave={(labelIds) => draft.organize({ labelIds })}
         />
       )}
       <ConfirmDialog

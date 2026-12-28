@@ -2,6 +2,7 @@ import React from "react";
 import ArchiveIcon from "@mui/icons-material/ArchiveOutlined";
 import DeleteIcon from "@mui/icons-material/DeleteOutlined";
 import EditIcon from "@mui/icons-material/EditOutlined";
+import FolderIcon from "@mui/icons-material/FolderOutlined";
 import LabelIcon from "@mui/icons-material/Label";
 import NotesIcon from "@mui/icons-material/StickyNote2Outlined";
 import Box from "@mui/material/Box";
@@ -18,7 +19,7 @@ import { dotColor } from "../colors";
 
 const WIDTH = 240;
 
-function NavItem({ to, icon, children, onClick }) {
+function NavItem({ to, icon, depth = 0, name, children, onClick }) {
   return (
     <ListItem disablePadding>
       <ListItemButton
@@ -26,7 +27,9 @@ function NavItem({ to, icon, children, onClick }) {
         to={to}
         end
         onClick={onClick}
+        aria-label={name}
         sx={{
+          pl: 2 + depth * 1.5,
           borderRadius: 1,
           "&.active": {
             bgcolor: "primary.main",
@@ -42,7 +45,31 @@ function NavItem({ to, icon, children, onClick }) {
   );
 }
 
-function Navigation({ labels, labelStatus, onRetry, onEditLabels, onNavigate }) {
+// A heading, its links, and a button to edit them. `kind` is "folder" or "label".
+function Section({ title, kind, status, isEmpty, onRetry, onEdit, children }) {
+  return (
+    <>
+      <Typography id={`${kind}s-heading`} component="h2" sx={{ fontWeight: 700, px: 2, mt: 3, mb: 0.5 }}>
+        {title}
+      </Typography>
+      <List disablePadding aria-labelledby={`${kind}s-heading`} sx={{ display: "grid", gap: 0.5 }}>
+        {children}
+      </List>
+      {status === "error" ? (
+        <Box sx={{ px: 2 }}>
+          <Typography variant="body2" color="text.secondary">Could not load your {kind}s.</Typography>
+          <Button size="small" onClick={onRetry} sx={{ ml: -0.75 }}>Try again</Button>
+        </Box>
+      ) : (
+        <Button color="inherit" startIcon={<EditIcon />} onClick={onEdit} sx={{ px: 2, mt: 0.5 }}>
+          {isEmpty ? `Add a ${kind}` : `Edit ${kind}s`}
+        </Button>
+      )}
+    </>
+  );
+}
+
+function Navigation({ labels, folders, onEditLabels, onEditFolders, onNavigate }) {
   return (
     <Box component="nav" aria-label="Main" sx={{ p: 1.5 }}>
       <List disablePadding sx={{ display: "grid", gap: 0.5 }}>
@@ -51,11 +78,16 @@ function Navigation({ labels, labelStatus, onRetry, onEditLabels, onNavigate }) 
         <NavItem to="/trash" icon={<DeleteIcon />} onClick={onNavigate}>Trash</NavItem>
       </List>
 
-      <Typography id="labels-heading" component="h2" sx={{ fontWeight: 700, px: 2, mt: 3, mb: 0.5 }}>
-        Labels
-      </Typography>
-      <List disablePadding aria-labelledby="labels-heading" sx={{ display: "grid", gap: 0.5 }}>
-        {labels.map((label) => (
+      <Section title="Folders" kind="folder" status={folders.status} isEmpty={folders.folders.length === 0} onRetry={folders.reload} onEdit={onEditFolders}>
+        {folders.folders.map((folder) => (
+          <NavItem key={folder.id} to={`/folder/${folder.id}`} depth={folder.depth} name={folder.fullName} icon={<FolderIcon />} onClick={onNavigate}>
+            {folder.name}
+          </NavItem>
+        ))}
+      </Section>
+
+      <Section title="Labels" kind="label" status={labels.status} isEmpty={labels.labels.length === 0} onRetry={labels.reload} onEdit={onEditLabels}>
+        {labels.labels.map((label) => (
           <NavItem
             key={label.id}
             to={`/label/${label.id}`}
@@ -65,17 +97,7 @@ function Navigation({ labels, labelStatus, onRetry, onEditLabels, onNavigate }) 
             {label.name}
           </NavItem>
         ))}
-      </List>
-      {labelStatus === "error" ? (
-        <Box sx={{ px: 2 }}>
-          <Typography variant="body2" color="text.secondary">Could not load your labels.</Typography>
-          <Button size="small" onClick={onRetry} sx={{ ml: -0.75 }}>Try again</Button>
-        </Box>
-      ) : (
-        <Button color="inherit" startIcon={<EditIcon />} onClick={onEditLabels} sx={{ px: 2, mt: 0.5 }}>
-          {labels.length > 0 ? "Edit labels" : "Add a label"}
-        </Button>
-      )}
+      </Section>
     </Box>
   );
 }

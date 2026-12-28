@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createNote, getNote, organizeNote, updateNote } from "../api";
+import { createNote, getNote, organizeNote, restoreVersion, updateNote } from "../api";
 import { createAutosave } from "../autosave";
 import { bodyFromText, EMPTY_BODY, isSameBody, measure } from "../editor/content";
 import { lengthProblem } from "../notesView";
@@ -16,23 +16,29 @@ function newKey() {
 const isSame = (note, draft) => note.title === draft.title && note.body !== null && isSameBody(note.body, draft.body);
 
 // Loads a note into an editable draft and keeps it saved. With no `noteId` it
-// starts a new note, which is created on the first save.
-export function useNoteDraft({ noteId, labelIds, isReadOnly, onSaved }) {
+// starts a new note, which is created on the first save. `start` holds what a
+// new note begins with: labelIds, folderId and maybe a template.
+export function useNoteDraft({ noteId, start, isReadOnly, onSaved }) {
   const [load, setLoad] = useState({ state: noteId ? "loading" : "ready", error: "" });
   const [note, setNote] = useState(null); // The saved version.
-  const [current, setCurrent] = useState(NOTHING); // What is on screen.
+  const [current, setCurrent] = useState(() => {
+    const { template } = start;
+    return template ? { ...template, ...measure(template.body) } : NOTHING;
+  }); // What is on screen.
   // Text to put in the editor. A new `key` makes the editor start again.
-  const [initial, setInitial] = useState({ key: 0, body: EMPTY_BODY });
+  const [initial, setInitial] = useState({ key: 0, body: current.body });
   const [status, setStatus] = useState({ state: "saved", error: null });
 
   const saved = useRef(null); // Same as `note`, for use while saving.
-  const draft = useRef(NOTHING); // Same as `current`, always up to date.
+  const draft = useRef(current); // Same as `current`, always up to date.
   const lastSent = useRef(null);
   const clientKey = useRef(null);
-  const [newLabels, setNewLabels] = useState(labelIds); // For a note not created yet.
-  const props = useRef({ newLabels, onSaved });
+  const mustKeep = useRef(false); // The next save replaces someone's text.
+  // Where a note that is not created yet will go.
+  const [newPlace, setNewPlace] = useState({ labelIds: start.labelIds, folderId: start.folderId });
+  const props = useRef({ newPlace, onSaved });
   useEffect(() => {
-    props.current = { newLabels, onSaved };
+    props.current = { newPlace, onSaved };
   });
 
   const accept = useCallback((next) => {
@@ -45,12 +51,17 @@ export function useNoteDraft({ noteId, labelIds, isReadOnly, onSaved }) {
     async (sending) => {
       if (!saved.current) {
         clientKey.current ??= newKey();
-        const created = await createNote({ ...sending, labelIds: props.current.newLabels, clientKey: clientKey.current });
+        const created = await createNote({ ...sending, ...props.current.newPlace, clientKey: clientKey.current });
         accept(created);
         // An earlier try did reach the server, perhaps with older text.
         if (!created.repeated) return;
       }
-      const put = () => updateNote({ id: saved.current.id, ...sending, revision: saved.current.revision });
+      const put = async () => {
+        const keepCurrent = mustKeep.current || undefined;
+        const next = await updateNote({ id: saved.current.id, ...sending, revision: saved.current.revision, keepCurrent });
+        mustKeep.current = false;
+        return next;
+      };
       const previous = lastSent.current;
       lastSent.current = sending;
       try {
@@ -125,22 +136,37 @@ export function useNoteDraft({ noteId, labelIds, isReadOnly, onSaved }) {
     status,
     isBlank: isBlank(current),
     problem: lengthProblem(current),
+    // Counts the text as written by the person, so a template gets saved too.
+    touch: () => edit({}),
     setTitle: (title) => edit({ title }),
     setBody: (body) => edit({ body, ...measure(body) }),
     flush: autosave.flush,
+    isDirty: autosave.isDirty,
 
-    labelIds: note?.label_ids ?? newLabels,
-    async setLabels(ids) {
+    isUntouchedNew: !note && status.state === "saved",
+
+    labelIds: note?.label_ids ?? newPlace.labelIds,
+    folderId: note ? note.folder_id : newPlace.folderId,
+    // Takes { labelIds } or { folderId }.
+    async organize(change) {
       await autosave.flush(); // Creates a new note that has text already.
-      if (!saved.current) return setNewLabels(ids);
-      const { label_ids } = await organizeNote(saved.current.id, { labelIds: ids });
-      // Only the labels: typing may have moved the rest on meanwhile.
-      accept({ ...saved.current, label_ids });
+      if (!saved.current) return setNewPlace((prev) => ({ ...prev, ...change }));
+      const { label_ids, folder_id } = await organizeNote(saved.current.id, change);
+      // Only these: typing may have moved the rest on meanwhile.
+      accept({ ...saved.current, label_ids, folder_id });
+    },
+
+    async restore(revision) {
+      if (!(await autosave.flush())) throw new Error("Your last changes are not saved yet. Save them first.");
+      const restored = await restoreVersion(saved.current.id, revision, saved.current.revision);
+      show(restored);
+      props.current.onSaved(restored);
     },
 
     // After a conflict: save over the other version, or load it instead.
     keepMine() {
       saved.current = status.error.latest;
+      mustKeep.current = true;
       return autosave.resume();
     },
     takeOther() {

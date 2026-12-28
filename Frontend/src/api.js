@@ -54,7 +54,7 @@ async function request(path, { method = "GET", body, file, timeout = TIMEOUT_MS 
 
 const json = async (...args) => (await request(...args)).json();
 
-// `query` may hold view, label, q, sort, from, to and cursor. Empty ones are
+// `query` may hold view, label, folder, q, sort, from, to and cursor. Empty ones are
 // left out. Cards get a preview; `getNote` loads the full text.
 export function getNotes(query) {
   const filled = Object.entries(query).filter(([, value]) => value);
@@ -68,10 +68,20 @@ export const createNote = (note) => json("/api/notes", { method: "POST", body: n
 
 // Needs the revision that was loaded, so a newer version is never overwritten.
 // If there is one, the error carries it as `latest`.
-export const updateNote = ({ id, title, body, revision }) =>
-  json(`/api/notes/${id}`, { method: "PUT", body: { title, body, revision } }, "save your changes");
+// `keepCurrent` puts the text being replaced into the note's history.
+export const updateNote = ({ id, title, body, revision, keepCurrent }) =>
+  json(`/api/notes/${id}`, { method: "PUT", body: { title, body, revision, keepCurrent } }, "save your changes");
 
-// `change` may hold pinned, archived, color and labelIds.
+export const getVersions = async (id) =>
+  (await json(`/api/notes/${id}/versions`, {}, "load the earlier versions")).versions;
+
+export const getVersion = (id, revision) => json(`/api/notes/${id}/versions/${revision}`, {}, "open this version");
+
+// `current` is the revision being replaced.
+export const restoreVersion = (id, revision, current) =>
+  json(`/api/notes/${id}/versions/${revision}/restore`, { method: "POST", body: { revision: current } }, "restore this version");
+
+// `change` may hold pinned, archived, color, labelIds and folderId.
 export const organizeNote = (id, change) =>
   json(`/api/notes/${id}`, { method: "PATCH", body: change }, "update the note");
 
@@ -91,6 +101,15 @@ export const updateLabel = (id, change) =>
   json(`/api/labels/${id}`, { method: "PATCH", body: change }, "change the label");
 
 export const removeLabel = (id) => request(`/api/labels/${id}`, { method: "DELETE" }, "delete the label");
+
+export const getFolders = async () => (await json("/api/folders", {}, "load your folders")).folders;
+
+export const createFolder = (folder) => json("/api/folders", { method: "POST", body: folder }, "add the folder");
+
+export const updateFolder = (id, change) =>
+  json(`/api/folders/${id}`, { method: "PATCH", body: change }, "change the folder");
+
+export const removeFolder = (id) => json(`/api/folders/${id}`, { method: "DELETE" }, "delete the folder");
 
 export const uploadFile = (file) =>
   json("/api/attachments", { method: "POST", file, timeout: 120_000 }, "add the file");
