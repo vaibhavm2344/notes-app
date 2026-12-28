@@ -4,51 +4,50 @@ import Note, { CONTENT_MAX, TITLE_MAX } from "../models/Note.js";
 import { canOnNote, visibleNotes } from "../policy.js";
 import { audit } from "./audit.js";
 import { readLabelIds } from "./labels.js";
+import { PREVIEW_MAX, readListQuery } from "./listing.js";
+import { cleanBody } from "./richText.js";
 
 const NOTE_ID = /^[0-9a-f]{24}$/i;
-export const PAGE_MAX = 100;
-const PAGE_DEFAULT = 50;
+const CLIENT_KEY = /^[0-9a-f-]{36}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const PINNED_MAX = 50;
+const DUPLICATE_KEY = 11000;
 
-// Every note is in exactly one of these. `null` also matches a missing field.
-const VIEWS = {
-  active: { trashedAt: null, archivedAt: null },
-  archive: { trashedAt: null, archivedAt: { $ne: null } },
-  trash: { trashedAt: { $ne: null } },
-};
+// What a card shows. Notes from the list are plain records, so fields that
+// older notes lack need their defaults here.
+const toSummary = (note) => ({
+  id: note._id.toString(),
+  title: note.title,
+  preview: note.preview ?? note.content.slice(0, PREVIEW_MAX),
+  created_at: note.createdAt,
+  updated_at: note.updatedAt,
+  revision: note.__v ?? 0,
+  pinned: note.pinned ?? false,
+  color: note.color ?? "none",
+  label_ids: (note.labelIds ?? []).map(String),
+  archived: Boolean(note.archivedAt),
+  trashed_at: note.trashedAt ?? null,
+  purge_at: note.purgeAt ?? null,
+});
 
-export function toResponse(note) {
-  return {
-    id: note._id.toString(),
-    title: note.title,
-    content: note.content,
-    created_at: note.createdAt,
-    updated_at: note.updatedAt,
-    revision: note.__v ?? 0,
-    pinned: note.pinned,
-    color: note.color,
-    label_ids: note.labelIds.map(String),
-    archived: note.archivedAt !== null,
-    trashed_at: note.trashedAt,
-    purge_at: note.purgeAt,
-  };
-}
+const toResponse = (note) => ({ ...toSummary(note), content: note.content, body: note.body });
 
-// Picks out only the fields a user may set. Anything else in the body, such as
-// userId, is ignored.
-function readFields(body) {
-  const { title = "", content = "" } = body || {};
+// Picks out only the fields a user may set. Anything else, such as userId, is
+// ignored. Takes formatted text as `body`, or plain text as `content`.
+function readFields(input) {
+  const { title = "", content = "", body } = input || {};
   if (typeof title !== "string" || typeof content !== "string") {
     throw new ApiError(400, "Title and content must be text");
   }
-  if (!title.trim() && !content.trim()) throw new ApiError(400, "Note is empty");
+  const text = body ? cleanBody(body) : { body: null, text: content, length: content.length };
+  if (!title.trim() && !text.text.trim()) throw new ApiError(400, "Note is empty");
   if (title.length > TITLE_MAX) {
     throw new ApiError(400, `Title is longer than ${TITLE_MAX} characters`);
   }
-  if (content.length > CONTENT_MAX) {
+  if (text.length > CONTENT_MAX) {
     throw new ApiError(400, `Note is longer than ${CONTENT_MAX} characters`);
   }
-  return { title, content };
+  return { title, content: text.text, body: text.body };
 }
 
 // Loads a note and checks permission. A note the person cannot read gives the
@@ -70,46 +69,42 @@ function refuseIfTrashed(note) {
   if (note.trashedAt) throw new ApiError(400, "Note is in the trash. Restore it first");
 }
 
-// A cursor marks the last note sent. It holds that note's date and ID, so
-// paging stays correct while notes are added or removed.
-const writeCursor = (note) =>
-  Buffer.from(`${note.createdAt.getTime()}_${note._id}`).toString("base64url");
-
-function readCursor(value) {
-  const match = /^(\d{1,15})_([0-9a-f]{24})$/.exec(Buffer.from(String(value), "base64url").toString());
-  if (!match) throw new ApiError(400, "Invalid cursor");
-  const date = new Date(Number(match[1]));
-  return { $or: [{ createdAt: { $lt: date } }, { createdAt: date, _id: { $lt: match[2] } }] };
-}
-
-function readLimit(value) {
-  if (value === undefined) return PAGE_DEFAULT;
-  if (!/^\d{1,3}$/.test(value) || value < 1 || value > PAGE_MAX) {
-    throw new ApiError(400, `Limit must be between 1 and ${PAGE_MAX}`);
-  }
-  return Number(value);
-}
-
-export async function listNotes(user, { limit, cursor, view = "active" } = {}) {
-  if (typeof view !== "string" || !Object.hasOwn(VIEWS, view)) {
-    throw new ApiError(400, "View must be active, archive or trash");
-  }
-  const size = readLimit(limit);
-  const filter = { ...visibleNotes(user), ...VIEWS[view], ...(cursor !== undefined && readCursor(cursor)) };
-  // One extra note shows whether there is another page.
-  const found = await Note.find(filter).sort({ createdAt: -1, _id: -1 }).limit(size + 1);
-  const page = found.slice(0, size);
+export async function listNotes(user, params) {
+  const { filter, size, isFirstPage, pinned, page, cursorFor } = await readListQuery(user, params);
+  const [found, pinnedNotes, total] = await Promise.all([
+    Note.aggregate(page),
+    isFirstPage && pinned ? Note.aggregate(pinned) : [],
+    isFirstPage ? Note.countDocuments(filter) : null,
+  ]);
+  const shown = found.slice(0, size);
   return {
-    notes: page.map(toResponse),
-    nextCursor: found.length > size ? writeCursor(page.at(-1)) : null,
+    notes: [...pinnedNotes, ...shown].map(toSummary),
+    nextCursor: found.length > size ? cursorFor(shown.at(-1)) : null,
+    total,
   };
 }
 
-export async function createNote(user, body) {
-  const fields = readFields(body);
-  const labelIds = await readLabelIds(user, body.labelIds ?? []);
-  const note = await Note.create({ ...fields, labelIds, userId: user.id });
-  return toResponse(note);
+export async function getNote(user, id) {
+  return toResponse(await getNoteFor(user, "note:read", id));
+}
+
+// `clientKey` makes a repeat safe: if the first answer got lost on the way, the
+// same note comes back, marked `repeated`, and no second one is added.
+export async function createNote(user, input) {
+  const fields = readFields(input);
+  const { labelIds = [], clientKey } = input;
+  if (clientKey !== undefined && !(typeof clientKey === "string" && CLIENT_KEY.test(clientKey))) {
+    throw new ApiError(400, "Invalid client key");
+  }
+  const labels = await readLabelIds(user, labelIds);
+  try {
+    return toResponse(await Note.create({ ...fields, labelIds: labels, clientKey, userId: user.id }));
+  } catch (err) {
+    if (err.code !== DUPLICATE_KEY) throw err;
+    const existing = await Note.findOne({ ...visibleNotes(user), clientKey });
+    if (!existing) throw err;
+    return { ...toResponse(existing), repeated: true };
+  }
 }
 
 // Replaces a note's title and content. `revision` is the one the client
@@ -156,6 +151,9 @@ export async function organizeNote(user, id, body) {
   }
   if (pinned && archived) throw new ApiError(400, "An archived note cannot be pinned");
   // Pinning brings a note out of the archive, and archiving unpins it.
+  if (pinned && !note.pinned && (await Note.countDocuments({ ...visibleNotes(user), pinned: true, trashedAt: null })) >= PINNED_MAX) {
+    throw new ApiError(400, `You can pin up to ${PINNED_MAX} notes`);
+  }
   if (pinned !== undefined) Object.assign(change, { pinned }, pinned && { archivedAt: null });
   if (archived !== undefined) {
     Object.assign(change, archived ? { archivedAt: note.archivedAt ?? new Date(), pinned: false } : { archivedAt: null });
@@ -205,7 +203,7 @@ export async function deleteNote(user, id) {
 }
 
 export async function emptyTrash(user) {
-  const { deletedCount } = await Note.deleteMany({ ...visibleNotes(user), ...VIEWS.trash });
+  const { deletedCount } = await Note.deleteMany({ ...visibleNotes(user), trashedAt: { $ne: null } });
   if (deletedCount > 0) await audit(user.id, "trash.emptied", user.id);
   return { deleted: deletedCount };
 }

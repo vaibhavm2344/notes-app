@@ -70,7 +70,7 @@ describe("pin, archive and color", () => {
       { color: { $ne: "" } }, { userId: "user_bob" }, { trashedAt: null }, { title: "x" },
     ];
     for (const body of bad) assert.equal((await organize(alice, id, body)).status, 400, JSON.stringify(body));
-    for (const view of ["all", "constructor", ""]) {
+    for (const view of ["everything", "constructor", ""]) {
       assert.equal((await call("GET", `/api/notes?view=${view}`, alice)).status, 400, view);
     }
   });
@@ -89,6 +89,12 @@ describe("pin, archive and color", () => {
     assert.equal((await trash(alice, insertedId)).status, 200);
     assert.deepEqual(await titles(alice, "trash"), ["Old"]);
   });
+});
+
+test("up to 50 notes can be pinned", async () => {
+  await Note.insertMany(Array.from({ length: 50 }, () => ({ userId: "user_alice", title: "p", pinned: true })));
+  const { id } = await create(alice);
+  assert.equal((await organize(alice, id, { pinned: true })).status, 400);
 });
 
 describe("trash", () => {

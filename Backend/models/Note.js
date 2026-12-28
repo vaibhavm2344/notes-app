@@ -10,7 +10,14 @@ const noteSchema = new mongoose.Schema(
     userId: { type: String, required: true },
     // Either field may be empty; the API rejects notes where both are.
     title: { type: String, default: "", maxlength: TITLE_MAX },
-    content: { type: String, default: "", maxlength: CONTENT_MAX },
+    // Plain text, for search and previews. Made from `body` when there is one.
+    // Marks such as list bullets can take it a little past CONTENT_MAX.
+    content: { type: String, default: "" },
+    // Formatted text as a tree of nodes, checked by services/richText.js.
+    // Notes from before the editor have none until they are edited.
+    body: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Made by the client for each new note, so sending it twice adds one note.
+    clientKey: { type: String },
 
     // Notes made before these fields existed simply lack them, which means
     // the same as the defaults.
@@ -28,6 +35,10 @@ const noteSchema = new mongoose.Schema(
 // Matches the list query exactly, so MongoDB never sorts in memory.
 noteSchema.index({ userId: 1, createdAt: -1, _id: -1 });
 
+noteSchema.index(
+  { userId: 1, clientKey: 1 },
+  { unique: true, partialFilterExpression: { clientKey: { $exists: true } } }
+);
 noteSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 });
 
 export default mongoose.models.Note || mongoose.model("Note", noteSchema);

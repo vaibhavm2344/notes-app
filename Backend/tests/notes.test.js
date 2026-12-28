@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { after, before, beforeEach, describe } from "node:test";
 import Note from "../models/Note.js";
+import { readListQuery } from "../services/listing.js";
 import { startTestServer, tokenFor } from "./helpers.js";
 
 const alice = tokenFor("user_alice");
@@ -79,7 +80,7 @@ describe("editing", () => {
     assert.equal(res.status, 200);
     assert.equal(res.json.revision, 1);
     const [saved] = await list(alice);
-    assert.deepEqual([saved.title, saved.content, saved.revision], ["New", "b", 1]);
+    assert.deepEqual([saved.title, saved.preview, saved.revision], ["New", "b", 1]);
     assert.equal(saved.created_at, note.created_at);
     assert.ok(saved.updated_at > note.updated_at);
   });
@@ -211,13 +212,15 @@ describe("paging", () => {
     }
   });
 
-  test("the list query uses the index and does not sort in memory", async () => {
+  test("the default list uses the index and does not sort in memory", async () => {
     await addNotes(30);
-    const plan = await Note.find({ userId: "user_alice" }).sort({ createdAt: -1, _id: -1 }).limit(10).explain("executionStats");
-    const text = JSON.stringify(plan.queryPlanner.winningPlan);
-    assert.match(text, /IXSCAN/);
-    assert.doesNotMatch(text, /"SORT"/);
-    assert.ok(plan.executionStats.totalDocsExamined <= 10);
+    const { page: pipeline } = await readListQuery({ id: "user_alice" }, { limit: "10" });
+    const explained = await Note.aggregate(pipeline).explain();
+    const steps = explained.stages ?? [{ $cursor: explained }];
+    const plan = JSON.stringify(steps[0].$cursor.queryPlanner.winningPlan);
+    assert.match(plan, /"IXSCAN"/);
+    assert.doesNotMatch(plan, /"(SORT|COLLSCAN)"/);
+    assert.ok(!steps.some((step) => "$sort" in step));
   });
 });
 
@@ -230,7 +233,7 @@ describe("errors", () => {
     ],
     "database operator as title": [400, () => create(alice, { title: { $gt: "" }, content: "x" })],
     "malformed JSON": [400, () => api.request("POST", "/api/notes", { token: alice, raw: "{bad" })],
-    "oversized body": [413, () => create(alice, { title: "x", content: "a".repeat(500_000) })],
+    "oversized body": [413, () => create(alice, { title: "x", content: "a".repeat(2_100_000) })],
     "unknown route": [404, () => api.request("GET", "/api/nope", { token: alice })],
   };
   for (const [name, [status, send]] of Object.entries(cases)) {
@@ -244,7 +247,7 @@ describe("errors", () => {
 
   test("a database failure returns 500 without details", async (t) => {
     t.mock.method(console, "error", () => {});
-    t.mock.method(Note, "find", () => {
+    t.mock.method(Note, "aggregate", () => {
       throw new Error("secret-host refused connection");
     });
     const res = await api.request("GET", "/api/notes", { token: alice });

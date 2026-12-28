@@ -12,6 +12,10 @@ export function createNoteRouter({ trashDays }) {
     res.json(await notes.createNote(req.user, req.body));
   });
 
+  router.get("/:id", async (req, res) => {
+    res.json(await notes.getNote(req.user, req.params.id));
+  });
+
   router.put("/:id", async (req, res) => {
     res.json(await notes.updateNote(req.user, req.params.id, req.body));
   });

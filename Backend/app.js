@@ -10,8 +10,9 @@ import { createNoteRouter } from "./routes/notes.js";
 import trashRoutes from "./routes/trash.js";
 import { createWebhookRouter } from "./routes/webhooks.js";
 
-// Room for the longest allowed note, including letters that take several bytes.
-const BODY_LIMIT = "400kb";
+// Room for the longest allowed note with its formatting, including letters that
+// take several bytes.
+const BODY_LIMIT = "2mb";
 
 // Builds the app without starting it, so tests can run it on their own port.
 // The order below matters: cheap checks first, then identity, then the routes.
