@@ -45,6 +45,13 @@ export function lengthProblem({ title, content }) {
   return "";
 }
 
+export function timeLeft(purgeAt) {
+  const days = Math.ceil((new Date(purgeAt) - Date.now()) / (24 * 60 * 60 * 1000));
+  if (!Number.isFinite(days)) return "";
+  if (days <= 1) return "Deleted for good within a day";
+  return `Deleted for good in ${days} days`;
+}
+
 export function formatDate(value) {
   const date = new Date(value);
   if (!value || Number.isNaN(date.getTime())) return "";

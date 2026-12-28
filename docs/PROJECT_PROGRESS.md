@@ -2,17 +2,17 @@
 
 Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
 
-**Production status: BLOCKED FOR PRODUCTION.** High-severity issues remain open.
+**Production status: NOT READY.** No critical or high-severity issue is known, but Phase 7 (hosting, monitoring, backups) has not started.
 
 ## Phases
 
 | Phase | Status |
 |---|---|
 | 0. Audit | Approved |
-| 1. Stabilize | Code complete. Waiting for a live check with real accounts |
-| 2. Backend foundation | Code complete on `phase-2-backend`. Waiting for a live check |
+| 1. Stabilize | Done, checked by the owner with real notes |
+| 2. Backend foundation | Done, checked by the owner and pushed to `main` |
 | 3. Interface redesign | Mostly done early, at the owner's request. Note editor added |
-| 4. Core note features | Not started |
+| 4. Core note features | Part 1 code complete on `phase-4-organize`. Part 2 not started |
 | 5. Productivity | Not started |
 | 6. Sharing and admin | Not started |
 | 7. Production | Not started |
@@ -47,7 +47,7 @@ Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
 
 | Issue | Status | Change |
 |---|---|---|
-| UI-01 Instant delete | Partly fixed | Delete now asks first. Trash and undo come in Phase 4 |
+| UI-01 Instant delete | Fixed | Delete moves a note to the trash, with undo. Deleting for good asks first |
 | UI-02 Phone layout | Fixed | No sideways scroll at 320, 375, 768 and 1280 px |
 | UI-03 Overlapping footer and titles | Fixed | Footer removed; long titles wrap and shorten |
 | UI-04 Accessibility | Fixed | Contrast, labels, visible focus and heading order |
@@ -72,28 +72,41 @@ Also added: search, sorting, grid and list layouts, dark mode and an account men
 
 How editing works: every note has a `revision`, which goes up with each save. The client sends the revision it loaded, and the server returns 409 with the current note if it has changed since. The user then picks which version to keep. Editing uses Mongoose's existing `__v` field, so existing notes need no migration.
 
+## Phase 4
+
+| Feature | Status |
+|---|---|
+| Pinning, archive, trash with restore, note colors | Done |
+| Labels: create, rename, color, delete, several per note, one page each | Done |
+| Trash clean-up after 30 days, set by `TRASH_DAYS` | Done |
+| Sidebar | Done |
+| Rich text editor | Next |
+| Autosave | Next |
+| Search on the server, with filters | Next |
+
 ## Test results
 
 | Check | Result |
 |---|---|
-| Backend tests, on real MongoDB 9 | 77 of 77 pass |
-| Frontend component tests | 29 of 29 pass |
+| Backend tests, on real MongoDB 9 | 97 of 97 pass |
+| Frontend component tests | 61 of 61 pass |
 | Lint and production build | Pass |
 | Browser run with real frontend and API code (before the redesign) | 14 of 14 checks pass |
 | Browser run of editing, two devices, real frontend and API code | 11 of 11 checks pass |
+| Browser run of organizing, real frontend, API and database | 14 of 14 checks pass |
 | Accessibility scan (axe, WCAG 2.2 AA), light and dark | No WCAG failures |
 
-These ran with test sign-in tokens and a throwaway database. **Not yet tested:** live Clerk sign-in, the Atlas database, the Clerk webhook, and CI for the Phase 2 branch.
+These ran with test sign-in tokens and a throwaway database. **Not yet tested:** Phase 4 with the live account, and the Clerk webhook.
 
 The first `npm test` in `Backend` downloads a temporary MongoDB. To use your own, set `TEST_MONGODB_URI` to a local database with "test" in its name.
 
 ## Remaining production blockers
 
-- Critical or high: UI-01 (delete has no undo).
+- Critical or high: none known.
 - Medium and low issues are scheduled in Phase 7.
 
 ## Rollback
 
-Phase 2: see DATABASE_DESIGN.md.
+Phases 2 and 4: see DATABASE_DESIGN.md.
 
 Phase 1 changes no stored data. To undo it, switch back to the checkpoint commit "Checkpoint: Clerk authentication and per-user notes" and run `npm install` in both folders. Notes saved without a title or body still display there.

@@ -8,7 +8,7 @@ import { lengthProblem } from "../notesView";
 
 const EMPTY_NOTE = { title: "", content: "" };
 
-function CreateArea({ onAdd }) {
+function CreateArea({ onAdd, isHidden = false }) {
   const [isExpanded, setExpanded] = useState(false);
   const [note, setNote] = useState(EMPTY_NOTE);
   const [isSaving, setSaving] = useState(false);
@@ -55,6 +55,9 @@ function CreateArea({ onAdd }) {
       aria-label="New note"
       onSubmit={submitNote}
       sx={{
+        // Hidden rather than removed, so a half-written note survives a visit
+        // to the archive or trash.
+        display: isHidden ? "none" : "block",
         borderTop: "10px solid", borderTopColor: "pad.main", px: 2, py: 1.25,
         "&:focus-within": { borderColor: "primary.main", borderTopColor: "pad.main" },
       }}

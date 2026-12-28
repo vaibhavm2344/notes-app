@@ -13,7 +13,9 @@ A platform role never opens someone else's notes.
 
 | Action | Owner | Anyone else, including admins |
 |---|---|---|
-| Read, edit, delete | Yes | No |
+| Read, edit, organize, trash, restore, delete | Yes | No |
+
+Labels are personal. Only the person who made one can see, change or use it.
 
 Editor and Viewer are added with sharing in Phase 6. That means adding rows to the policy, not new checks in each route.
 

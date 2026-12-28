@@ -14,17 +14,19 @@ import ConfirmDialog from "./ConfirmDialog";
 
 // Opens a note to read or edit. The parent gives it a new `key` for each note,
 // so the draft always starts from the saved text.
-function NoteDialog({ note, open, onClose, onSave, onDelete }) {
+function NoteDialog({ note, open, onClose, onSave, onDelete, onRestore }) {
   const isPhone = useMediaQuery((theme) => theme.breakpoints.down("sm"));
   // The saved version this draft is based on. Changes after a conflict.
   const [base, setBase] = useState(note);
   const [draft, setDraft] = useState({ title: note?.title ?? "", content: note?.content ?? "" });
   const [isSaving, setSaving] = useState(false);
   const [error, setError] = useState(null);
-  const [isDiscarding, setDiscarding] = useState(false);
+  // What to do once the person agrees to lose their changes.
+  const [afterDiscard, setAfterDiscard] = useState(null);
   const saving = useRef(false);
 
   const isDirty = Boolean(base) && (draft.title !== base.title || draft.content !== base.content);
+  const isTrashed = Boolean(note?.trashed_at);
   const isEmpty = !draft.title.trim() && !draft.content.trim();
   const tooLong = lengthProblem(draft);
   const latest = error?.latest;
@@ -68,11 +70,14 @@ function NoteDialog({ note, open, onClose, onSave, onDelete }) {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) handleSubmit(event);
   }
 
-  function requestClose() {
+  // Runs an action that would lose unsaved changes, asking first if needed.
+  function leave(action) {
     if (isSaving) return;
-    if (isDirty) setDiscarding(true);
-    else onClose();
+    if (isDirty) setAfterDiscard(() => action);
+    else action();
   }
+
+  const requestClose = () => leave(onClose);
 
   function loadLatest() {
     setBase(latest);
@@ -99,7 +104,7 @@ function NoteDialog({ note, open, onClose, onSave, onDelete }) {
           sx={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0 }}
         >
           <DialogTitle id="edit-title" sx={{ fontSize: "1.375rem", fontWeight: 700 }}>
-            Edit note
+            {isTrashed ? "Note in the trash" : "Edit note"}
           </DialogTitle>
           <DialogContent>
             <TextField
@@ -109,7 +114,7 @@ function NoteDialog({ note, open, onClose, onSave, onDelete }) {
               label="Title"
               value={draft.title}
               onChange={handleChange}
-              slotProps={{ htmlInput: { readOnly: isSaving }, input: { sx: { fontWeight: 700 } } }}
+              slotProps={{ htmlInput: { readOnly: isSaving || isTrashed }, input: { sx: { fontWeight: 700 } } }}
             />
             <TextField
               fullWidth
@@ -121,7 +126,7 @@ function NoteDialog({ note, open, onClose, onSave, onDelete }) {
               value={draft.content}
               onChange={handleChange}
               onKeyDown={handleKeyDown}
-              slotProps={{ htmlInput: { readOnly: isSaving } }}
+              slotProps={{ htmlInput: { readOnly: isSaving || isTrashed } }}
             />
             <Typography variant="body2" color="text.secondary">
               Created {formatDate(base.created_at)}
@@ -152,26 +157,38 @@ function NoteDialog({ note, open, onClose, onSave, onDelete }) {
             </Alert>
           )}
           <DialogActions sx={{ px: 3, pb: 2 }}>
-            <Button color="error" sx={{ mr: "auto" }} onClick={() => onDelete(note)} disabled={isSaving}>
-              Delete
-            </Button>
+            {isTrashed ? (
+              <Button color="inherit" sx={{ mr: "auto" }} onClick={() => onRestore(note)}>
+                Restore
+              </Button>
+            ) : (
+              <Button color="error" sx={{ mr: "auto" }} onClick={() => leave(() => onDelete(note))} disabled={isSaving}>
+                Delete
+              </Button>
+            )}
             <Button color="inherit" onClick={requestClose} disabled={isSaving}>
               {isDirty ? "Cancel" : "Close"}
             </Button>
-            <Button type="submit" variant="contained" disabled={!isDirty || isEmpty || Boolean(tooLong) || isSaving || Boolean(latest)}>
-              {isSaving ? "Saving…" : "Save changes"}
-            </Button>
+            {!isTrashed && (
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={!isDirty || isEmpty || Boolean(tooLong) || isSaving || Boolean(latest)}
+              >
+                {isSaving ? "Saving…" : "Save changes"}
+              </Button>
+            )}
           </DialogActions>
         </Box>
       </Dialog>
       <ConfirmDialog
-        open={open && isDiscarding}
+        open={open && afterDiscard !== null}
         title="Discard your changes?"
         text="The changes you made to this note have not been saved."
         cancelLabel="Keep editing"
         confirmLabel="Discard changes"
-        onCancel={() => setDiscarding(false)}
-        onConfirm={onClose}
+        onCancel={() => setAfterDiscard(null)}
+        onConfirm={() => afterDiscard()}
       />
     </>
   );

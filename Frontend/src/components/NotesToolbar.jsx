@@ -11,11 +11,11 @@ import { SORTS } from "../notesView";
 
 const plural = (count) => `${count} ${count === 1 ? "note" : "notes"}`;
 
-function NotesToolbar({ shown, total, isSearching, sort, onSortChange, view, onViewChange }) {
+function NotesToolbar({ title, shown, total, isSearching, sort, onSortChange, view, onViewChange }) {
   return (
     <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.5, mt: 4, mb: 2 }}>
       <Box sx={{ mr: "auto" }}>
-        <Typography variant="h1">{isSearching ? "Search results" : "Your notes"}</Typography>
+        <Typography variant="h1" sx={{ overflowWrap: "anywhere" }}>{title}</Typography>
         <Typography variant="body2" color="text.secondary" role="status">
           {isSearching ? `${shown} of ${plural(total)}` : plural(total)}
         </Typography>

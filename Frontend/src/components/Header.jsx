@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import ClearIcon from "@mui/icons-material/Clear";
 import LogoutIcon from "@mui/icons-material/Logout";
+import MenuIcon from "@mui/icons-material/Menu";
 import SearchIcon from "@mui/icons-material/Search";
 import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
@@ -72,7 +73,7 @@ function AccountMenu() {
   );
 }
 
-function Header({ query, onQueryChange }) {
+function Header({ query, onQueryChange, onMenuOpen }) {
   return (
     <Box
       component="header"
@@ -82,10 +83,20 @@ function Header({ query, onQueryChange }) {
       }}
     >
       <Container
-        maxWidth="lg"
+        maxWidth={false}
         sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 3, rowGap: 1, py: 1.25 }}
       >
-        <Brand />
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: { md: 216 } }}>
+          <IconButton
+            color="inherit"
+            aria-label="Open menu"
+            onClick={onMenuOpen}
+            sx={{ display: { md: "none" }, ml: -1 }}
+          >
+            <MenuIcon />
+          </IconButton>
+          <Brand />
+        </Box>
         {/* Below the logo row on phones, beside it on wider screens. */}
         <Box role="search" sx={{ order: { xs: 3, sm: 0 }, flex: { xs: "1 0 100%", sm: "1 1 0" }, maxWidth: { sm: 560 } }}>
           <OutlinedInput

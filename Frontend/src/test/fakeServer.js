@@ -1,0 +1,83 @@
+import { vi } from "vitest";
+
+const VIEW = (n) => (n.trashed_at ? "trash" : n.archived ? "archive" : "active");
+
+export const makeNote = (id, title, content = "", extra = {}) => ({
+  id, title, content, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", revision: 0,
+  pinned: false, color: "none", label_ids: [], archived: false, trashed_at: null, purge_at: null, ...extra,
+});
+
+// Stands in for the API and answers like it does. `failNext` makes the next
+// matching request fail, with a status code, a body, or a lost connection.
+export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}) {
+  const db = { notes: structuredClone(notes), labels: structuredClone(labels) };
+  const calls = [];
+  const failures = [];
+  const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
+
+  function handle(method, url, body) {
+    const [, , resource, id, action] = url.pathname.split("/");
+    if (resource === "labels") {
+      const label = db.labels.find((l) => l.id === id);
+      if (method === "GET") return reply({ labels: db.labels });
+      if (method === "POST") {
+        if (db.labels.some((l) => l.name === body.name)) return reply({ error: "You already have a label with this name" }, 409);
+        db.labels.push({ color: "none", ...body, id: `label-${db.labels.length + 1}` });
+        return reply(db.labels.at(-1));
+      }
+      if (method === "PATCH") return reply(Object.assign(label, body));
+      db.labels = db.labels.filter((l) => l !== label);
+      return reply("OK");
+    }
+    if (resource === "trash") {
+      db.notes = db.notes.filter((n) => !n.trashed_at);
+      return reply({ deleted: 1 });
+    }
+
+    const note = db.notes.find((n) => n.id === id);
+    if (method === "GET") {
+      const all = db.notes.filter((n) => VIEW(n) === url.searchParams.get("view"));
+      const start = Number(url.searchParams.get("cursor") ?? 0);
+      const end = start + pageSize;
+      return reply({ notes: all.slice(start, end), nextCursor: end < all.length ? String(end) : null });
+    }
+    if (method === "POST" && !id) {
+      const { labelIds: label_ids, ...text } = body;
+      db.notes.push({ ...makeNote(`new-${db.notes.length}`), ...text, label_ids });
+      return reply(db.notes.at(-1));
+    }
+    if (!note) return reply({ error: "Not found" }, 404);
+    if (action === "trash") {
+      return reply(Object.assign(note, { trashed_at: "2026-01-03T00:00:00Z", purge_at: new Date(Date.now() + 9.5 * 864e5) }));
+    }
+    if (action === "restore") return reply(Object.assign(note, { trashed_at: null, purge_at: null }));
+    if (method === "PATCH") {
+      const { labelIds, ...rest } = body;
+      return reply(Object.assign(note, rest, labelIds && { label_ids: labelIds }, rest.archived && { pinned: false }));
+    }
+    if (method === "PUT") {
+      return reply(Object.assign(note, body, { revision: note.revision + 1, updated_at: "2026-02-03T12:00:00Z" }));
+    }
+    db.notes = db.notes.filter((n) => n !== note);
+    return reply("OK");
+  }
+
+  vi.stubGlobal("fetch", async (path, { method = "GET", body } = {}) => {
+    const sent = body && JSON.parse(body);
+    calls.push({ method, path, body: sent });
+    const index = failures.findIndex((f) => f.method === method && path.startsWith(f.path));
+    if (index >= 0) {
+      const [{ result }] = failures.splice(index, 1);
+      if (result === "offline") throw new TypeError("Failed to fetch");
+      return typeof result === "number" ? new Response("stack trace", { status: result }) : reply(result.body, result.status);
+    }
+    return handle(method, new URL(path, "http://test"), sent);
+  });
+
+  return {
+    db,
+    calls,
+    writes: () => calls.filter((c) => c.method !== "GET"),
+    failNext: (method, path, result) => failures.push({ method, path, result }),
+  };
+}

@@ -12,8 +12,22 @@ MongoDB, through Mongoose. Models are in `Backend/models`.
 | `title`, `content` | Up to 300 and 50,000 characters |
 | `createdAt`, `updatedAt` | Set automatically |
 | `__v` | Revision number, raised by each edit |
+| `pinned`, `color`, `labelIds` | How the note is organized |
+| `archivedAt`, `trashedAt` | Set while the note is in the archive or trash |
+| `purgeAt` | Set only in the trash. MongoDB deletes the note after this time |
 
 Index: `userId, createdAt (newest first), _id`. It matches the list query, so nothing is sorted in memory.
+
+Expiry index: `purgeAt`. MongoDB checks it about once a minute and skips notes where the field is empty or missing.
+
+**labels**
+
+| Field | Notes |
+|---|---|
+| `userId`, `name`, `color` | Name up to 50 characters |
+| `nameKey` | The name in lower case |
+
+Unique index: `userId, nameKey`, so two requests at once cannot make the same label twice.
 
 **users**
 
@@ -31,7 +45,13 @@ Names, emails and passwords stay in Clerk. The record is made on a person's firs
 |---|---|
 | `actorId`, `action`, `targetId`, `createdAt` | Who, what, which record, when. Never note text |
 
-Actions: `user.created`, `user.deleted`, `note.deleted`, and `note:update.denied` or `note:delete.denied`. MongoDB removes entries after 365 days.
+Actions: `user.created`, `user.deleted`, `note.deleted`, `trash.emptied`, and `note:<action>.denied`. MongoDB removes entries after 365 days.
+
+## Phase 4 migration
+
+Nothing needs converting. Older notes lack the new fields, which means the same as "not pinned, no color, not archived, not in the trash". Starting the server adds the `labels` collection and the `purgeAt` index.
+
+**Rollback:** Phase 2 code ignores the new fields, so archived and trashed notes appear in the main list again. First drop the index `purgeAt_1`, or MongoDB keeps deleting trashed notes when their time is up.
 
 ## Phase 2 migration
 
