@@ -1,56 +1,95 @@
-import React, {useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "@clerk/clerk-react";
 import Header from "./Header";
 import Footer from "./Footer";
 import Note from "./Note";
 import CreateArea from "./CreateArea";
 
 function App() {
-
+  const navigate = useNavigate();
   const [notes, setNotes] = useState([]);
+  const { isLoaded, isSignedIn, userId } = useAuth();
+  const [authLoading, setAuthLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/notes')
-      .then(res => res.json())
-      .then(data => setNotes(data));
-  }, []);
+    if (!isLoaded) return;
+    setAuthLoading(false);
+    if (!isSignedIn) {
+      setNotes([]);
+      navigate("/login");
+    }
+  }, [isLoaded, isSignedIn, navigate]);
 
-  function addNote(newNote) {
-    fetch('/api/notes', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(newNote)
-    })
-    .then(res => res.json())
-    .then(data => setNotes(prev => [...prev, data]));
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !userId) return;
+    fetchNotes();
+  }, [isLoaded, isSignedIn, userId]);
+
+  async function fetchNotes() {
+    try {
+      const res = await fetch("/api/notes", {
+        method: "GET",
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`Failed to load notes (${res.status})`);
+      const data = await res.json();
+      setNotes(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.error(err);
+    }
   }
 
-  function deleteNote(id) {
-    fetch(`/api/notes/${id}`, {
-      method: 'DELETE'
-    })
-    .then(() => setNotes(prev => prev.filter(note => note._id !== id)));
+  async function addNote(newNote) {
+    try {
+      const res = await fetch("/api/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(newNote),
+      });
+      if (!res.ok) throw new Error(`Failed to add note (${res.status})`);
+      const data = await res.json();
+      setNotes((prev) => [data, ...prev]);
+    } catch (err) {
+      console.error(err);
+    }
   }
 
-  console.log(notes);
+  async function deleteNote(id) {
+    try {
+      const res = await fetch(`/api/notes/${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`Failed to delete note (${res.status})`);
+      setNotes((prev) => prev.filter((n) => n.id !== id));
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  if (authLoading) {
+    return (
+      <div className="auth-loading">
+        <span className="auth-spinner large" />
+      </div>
+    );
+  }
+
   return (
     <div>
       <Header />
-      <CreateArea onAdd={addNote}/>
-      {
-      notes.map((noteItem)=> {
-        return (
-          <Note
-            key = {noteItem._id}
-            id = {noteItem._id}
-            title = {noteItem.title}
-            content = {noteItem.content}
-            onDelete = {deleteNote}
-          />);
-        }
-        )
-      }
+      <CreateArea onAdd={addNote} />
+      {notes.map((noteItem) => (
+        <Note
+          key={noteItem.id}
+          id={noteItem.id}
+          title={noteItem.title}
+          content={noteItem.content}
+          onDelete={deleteNote}
+        />
+      ))}
       <Footer />
     </div>
   );

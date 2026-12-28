@@ -4,16 +4,21 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "nodemon index.js"
   },
   "keywords": [],
   "author": "Vaibhav More",
   "license": "ISC",
   "description": "backend for notes app",
   "dependencies": {
+    "@clerk/express": "^2.0.7",
     "body-parser": "^2.2.0",
-    "cors": "^2.8.5",
+    "cors": "^2.8.6",
+    "dotenv": "^17.3.1",
     "express": "^5.1.0",
-    "mongodb": "^6.17.0"
+    "mongodb": "^6.17.0",
+    "mongoose": "^9.3.3",
+    "redis": "^5.11.0"
   }
 }

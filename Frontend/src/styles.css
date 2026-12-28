@@ -1,31 +1,79 @@
-@import url('https://fonts.googleapis.com/css2?family=Varela+Round&display=swap');
-* {
-  padding: 0;
-  margin: 0;
-  box-sizing: border-box;
-}
-html {
-  font-family: "Montserrat", sans-serif;
-}
-body {
-  background: #eee;
-  background-image: url("https://www.transparenttextures.com/patterns/cubes.png");
-  padding: 0 16px;
+@import "tailwindcss";
+
+@import url('https://fonts.googleapis.com/css2?family=Varela+Round&family=Montserrat:wght@300;400;500;600;700&display=swap');
+
+@layer base {
+  html {
+    font-family: "Montserrat", sans-serif;
+  }
+
+  body {
+    background: #eee;
+    background-image: url("https://www.transparenttextures.com/patterns/cubes.png");
+    padding: 0 16px;
+  }
 }
 
-header {
+/* ─── Main App Header ─────────────────────────────────── */
+.app-header {
   background-color: #f5ba13;
-  margin: auto -16px;
+  margin: 0 -16px;
   padding: 16px 32px;
   box-shadow: 0 0 10px 0 rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
-header h1 {
+.app-header h1 {
   color: #fff;
   font-family: "Varela Round", sans-serif;
   font-weight: 200;
+  font-size: 1.8rem;
+  display: flex;
+  align-items: center;
 }
 
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.header-email {
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.85rem;
+  font-weight: 500;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logout-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 24px;
+  padding: 6px 16px;
+  font-family: "Montserrat", sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  backdrop-filter: blur(4px);
+}
+
+.logout-btn:hover {
+  background: rgba(255, 255, 255, 0.35);
+  border-color: #fff;
+  transform: translateY(-1px);
+}
+
+/* ─── Footer ──────────────────────────────────────────── */
 footer {
   position: absolute;
   text-align: center;
@@ -37,6 +85,8 @@ footer {
 footer p {
   color: #ccc;
 }
+
+/* ─── Notes ───────────────────────────────────────────── */
 .note {
   background: #fff;
   border-radius: 7px;
@@ -46,10 +96,12 @@ footer p {
   margin: 16px;
   float: left;
 }
+
 .note h1 {
   font-size: 1.1em;
   margin-bottom: 6px;
 }
+
 .note p {
   font-size: 1.1em;
   margin-bottom: 10px;
@@ -67,8 +119,10 @@ footer p {
   height: 36px;
   cursor: pointer;
   outline: none;
+  background: transparent;
 }
 
+/* ─── Create Area Form ────────────────────────────────── */
 form.create-note {
   position: relative;
   width: 480px;
@@ -78,6 +132,7 @@ form.create-note {
   border-radius: 7px;
   box-shadow: 0 1px 5px rgb(138, 137, 137);
 }
+
 form.create-note input,
 form.create-note textarea {
   width: 100%;
@@ -88,6 +143,7 @@ form.create-note textarea {
   font-family: inherit;
   resize: none;
 }
+
 form.create-note button {
   position: absolute;
   right: 18px;
@@ -102,6 +158,262 @@ form.create-note button {
   cursor: pointer;
   outline: none;
 }
-form.create-note button:hover{
+
+form.create-note button:hover {
   background: #3b3d41;
+}
+
+/* ─── Auth Loading ────────────────────────────────────── */
+.auth-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  background: #eee;
+  background-image: url("https://www.transparenttextures.com/patterns/cubes.png");
+}
+
+/* ─── Auth Pages ──────────────────────────────────────── */
+.auth-page {
+  min-height: 100vh;
+  background: #eee;
+  background-image: url("https://www.transparenttextures.com/patterns/cubes.png");
+  padding: 0 0 60px 0;
+  margin: 0 -16px;
+}
+
+.auth-header {
+  background-color: #f5ba13;
+  padding: 16px 32px;
+  box-shadow: 0 0 10px 0 rgba(0, 0, 0, 0.3);
+}
+
+.auth-header h1 {
+  color: #fff;
+  font-family: "Varela Round", sans-serif;
+  font-weight: 200;
+  font-size: 1.8rem;
+  display: flex;
+  align-items: center;
+}
+
+.auth-container {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 48px 16px;
+}
+
+.auth-card {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0,0,0,0.08);
+  padding: 40px 40px 32px;
+  width: 100%;
+  max-width: 420px;
+  animation: slideUp 0.35s ease;
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.auth-card-header {
+  text-align: center;
+  margin-bottom: 32px;
+}
+
+.auth-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 68px;
+  background: linear-gradient(135deg, #f5ba13 0%, #e8a800 100%);
+  border-radius: 50%;
+  margin-bottom: 16px;
+  box-shadow: 0 4px 20px rgba(245, 186, 19, 0.45);
+}
+
+.auth-card-header h2 {
+  font-family: "Varela Round", sans-serif;
+  font-size: 1.6rem;
+  color: #2d2d2d;
+  margin-bottom: 6px;
+}
+
+.auth-card-header p {
+  color: #888;
+  font-size: 0.9rem;
+}
+
+/* ─── Auth Form Fields ────────────────────────────────── */
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #555;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.auth-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.auth-input-icon {
+  position: absolute;
+  left: 14px;
+  color: #bbb;
+  font-size: 1.1rem !important;
+  transition: color 0.2s;
+  pointer-events: none;
+}
+
+.auth-input-wrapper input {
+  width: 100%;
+  padding: 12px 14px 12px 44px;
+  border: 2px solid #e8e8e8;
+  border-radius: 10px;
+  font-family: "Montserrat", sans-serif;
+  font-size: 0.95rem;
+  color: #333;
+  background: #fafafa;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+
+.auth-input-wrapper input:focus {
+  border-color: #f5ba13;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(245, 186, 19, 0.12);
+}
+
+.auth-input-wrapper input:focus + .auth-input-icon,
+.auth-input-wrapper:focus-within .auth-input-icon {
+  color: #f5ba13;
+}
+
+/* ─── Auth Submit Button ──────────────────────────────── */
+.auth-btn {
+  margin-top: 8px;
+  width: 100%;
+  padding: 14px;
+  background: linear-gradient(135deg, #f5ba13 0%, #e8a800 100%);
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  font-family: "Montserrat", sans-serif;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(245, 186, 19, 0.4);
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 50px;
+}
+
+.auth-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #e8a800 0%, #cc9200 100%);
+  box-shadow: 0 6px 24px rgba(245, 186, 19, 0.55);
+  transform: translateY(-2px);
+}
+
+.auth-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.auth-btn:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+
+/* ─── Spinner ─────────────────────────────────────────── */
+.auth-spinner {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border: 3px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+.auth-spinner.large {
+  width: 44px;
+  height: 44px;
+  border-width: 4px;
+  border-color: rgba(245, 186, 19, 0.25);
+  border-top-color: #f5ba13;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ─── Auth Feedback Messages ──────────────────────────── */
+.auth-error {
+  background: #fff5f5;
+  border: 1.5px solid #fca5a5;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 4px;
+  color: #c0392b;
+  font-size: 0.87rem;
+  font-weight: 500;
+  animation: fadeIn 0.2s ease;
+}
+
+.auth-success {
+  background: #f0fdf4;
+  border: 1.5px solid #86efac;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 4px;
+  color: #16a34a;
+  font-size: 0.87rem;
+  font-weight: 500;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ─── Auth Switch Link ────────────────────────────────── */
+.auth-switch {
+  text-align: center;
+  margin-top: 24px;
+  font-size: 0.88rem;
+  color: #888;
+}
+
+.auth-switch a {
+  color: #f5ba13;
+  font-weight: 700;
+  text-decoration: none;
+  transition: color 0.2s;
+}
+
+.auth-switch a:hover {
+  color: #e8a800;
+  text-decoration: underline;
 }
