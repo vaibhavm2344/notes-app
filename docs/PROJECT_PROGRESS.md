@@ -1,6 +1,6 @@
 # Project progress
 
-Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
+Last updated: 29 December 2026. Issue IDs refer to the Phase 0 audit.
 
 **Production status: NOT READY.** No critical or high-severity issue is known, but Phase 7 (hosting, monitoring, backups) has not started.
 
@@ -11,9 +11,9 @@ Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
 | 0. Audit | Approved |
 | 1. Stabilize | Done, checked by the owner with real notes |
 | 2. Backend foundation | Done, checked by the owner and pushed to `main` |
-| 3. Interface redesign | Mostly done early, at the owner's request. Note editor added |
+| 3. Interface redesign | Done. Second redesign, from the owner's brief, on `ui-redesign`: see UI_UX_AUDIT.md |
 | 4. Core note features | Done and on `main` |
-| 5. Productivity | Attachments done and on `main`. Folders, templates and history code complete on `phase-5-folders`. The rest not started |
+| 5. Productivity | Attachments done and on `main`. Folders, templates and history on `main`. The rest not started |
 | 6. Sharing and admin | Not started |
 | 7. Production | Not started |
 
@@ -112,15 +112,12 @@ Known limits: history starts with the first edit after this update, and changes 
 
 | Check | Result |
 |---|---|
-| Backend tests, on real MongoDB 9 | 166 of 166 pass |
-| Frontend component tests | 89 of 89 pass |
+| Backend tests, on real MongoDB 9 | 172 of 172 pass |
+| Frontend component tests | 132 of 132 pass |
 | Lint and production build | Pass |
-| Browser run with real frontend and API code (before the redesign) | 14 of 14 checks pass |
-| Browser run of editing, two devices, real frontend and API code | 11 of 11 checks pass |
-| Browser run of organizing, real frontend, API and database | 16 of 16 checks pass |
-| Browser run of the editor, autosave and search | 24 of 24 checks pass |
+| Browser run of the editor, autosave, two devices and search | 25 of 25 checks pass |
 | Browser run of photos, files, card formatting and labels | 15 of 15 checks pass |
-| Browser run of folders, templates and history | 17 of 17 checks pass |
+| Browser run of the redesign: organizing, folders, filters, note addresses, history, phone | 43 of 43 checks pass |
 | Accessibility scan (axe, WCAG 2.2 AA), light and dark | No WCAG failures |
 
 These ran with test sign-in tokens and a throwaway database. **Not yet tested:** folders, templates and history with the live account, and the Clerk webhook.

@@ -20,14 +20,16 @@ const home = <Navigate to="/" replace />;
 function AppRoutes() {
   return (
     <Routes>
-      {/* One App for all lists, so a half-written note survives moving between
-          them. App reads the address to know which list to show. */}
+      {/* One App for all lists and notes, so a list is still there after a note
+          is closed. App reads the address to know what to show. */}
       <Route element={<AuthSwitch signedIn={<App />} signedOut={<Navigate to="/login" replace />} />}>
         <Route path="/" element={null} />
+        <Route path="/pinned" element={null} />
         <Route path="/archive" element={null} />
         <Route path="/trash" element={null} />
         <Route path="/label/:labelId" element={null} />
         <Route path="/folder/:folderId" element={null} />
+        <Route path="/note/:noteId" element={null} />
       </Route>
       {/* "/*" lets Clerk use sub-pages such as /login/factor-one. */}
       <Route path="/login/*" element={<AuthSwitch signedIn={home} signedOut={<Login />} />} />

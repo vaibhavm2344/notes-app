@@ -11,6 +11,8 @@ const PAGE_DEFAULT = 50;
 export const PREVIEW_MAX = 600;
 const QUERY_MAX = 200;
 const WORDS_MAX = 10;
+const LABELS_MAX = 20;
+const MATCH_LENGTH = 200;
 const HEX_ID = /^[0-9a-f]{24}$/i;
 
 const toId = (text) => new mongoose.Types.ObjectId(text);
@@ -89,7 +91,10 @@ function readLimit(params) {
   return Number(value);
 }
 
+const DATE_FIELDS = { created: "createdAt", edited: "updatedAt" };
+
 function readDates(params) {
+  const field = DATE_FIELDS[readChoice(params, "by", DATE_FIELDS, "created")];
   const range = {};
   for (const [name, op] of [["from", "$gte"], ["to", "$lt"]]) {
     const value = readText(params, name);
@@ -100,14 +105,38 @@ function readDates(params) {
     }
     range[op] = date;
   }
-  return Object.keys(range).length > 0 ? { createdAt: range } : {};
+  return Object.keys(range).length > 0 ? { [field]: range } : {};
 }
 
-function readLabel(params) {
+// One label ID, or several with commas between them. A note must have them all.
+function readLabels(params) {
   const value = readText(params, "label");
   if (value === undefined) return {};
-  if (!HEX_ID.test(value)) throw new ApiError(400, "Invalid label ID");
-  return { labelIds: toId(value) };
+  const ids = value.split(",");
+  if (ids.length > LABELS_MAX || !ids.every((id) => HEX_ID.test(id))) throw new ApiError(400, "Invalid label ID");
+  return { labelIds: { $all: ids.map(toId) } };
+}
+
+function readPinned(params) {
+  return readChoice(params, "pinned", { true: true, any: true }, "any") === "true" ? { pinned: true } : {};
+}
+
+// What a note must contain. The second checklist rule finds notes from before
+// `checklist` was stored.
+const CONTENTS = {
+  checklist: { $or: [{ "checklist.total": { $gt: 0 } }, { checklist: null, "body.content.type": "taskList" }] },
+  photo: { coverId: { $ne: null } },
+  code: { "body.content.type": "codeBlock" },
+  file: { "attachmentIds.0": { $exists: true } },
+};
+
+function readContents(params) {
+  const value = readText(params, "has");
+  if (value === undefined) return [];
+  return value.split(",").slice(0, 10).map((name) => {
+    if (!Object.hasOwn(CONTENTS, name)) throw new ApiError(400, `has must be made of: ${Object.keys(CONTENTS).join(", ")}`);
+    return CONTENTS[name];
+  });
 }
 
 async function readFolder(user, params) {
@@ -123,11 +152,12 @@ async function readSearch(user, params) {
   const query = (readText(params, "q") ?? "").trim();
   if (query.length > QUERY_MAX) throw new ApiError(400, `Search is longer than ${QUERY_MAX} characters`);
   const words = [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))].slice(0, WORDS_MAX);
-  if (words.length === 0) return {};
+  if (words.length === 0) return { conditions: [], words };
 
   const labels = await Label.find(ownLabels(user), { nameKey: 1 }).lean();
   return {
-    $and: words.map((word) => {
+    words,
+    conditions: words.map((word) => {
       // Escaped, so it is looked for as typed and cannot act as a pattern.
       const text = { $regex: word.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&"), $options: "i" };
       const named = labels.filter((l) => l.nameKey.includes(word)).map((l) => l._id);
@@ -151,12 +181,28 @@ function readCursor(sort, value) {
   return SORTS[sort].after(parts[1], toId(parts[2]));
 }
 
+// The text around the first word that is found, if it is too far down for the
+// card to show it. `$literal` keeps a word such as "$title" from being read as
+// the name of a field.
+function matchFor(words) {
+  if (words.length === 0) return {};
+  const places = words.map((word) => ({ $indexOfCP: [{ $toLower: "$content" }, { $literal: word }] }));
+  return {
+    match: {
+      $let: {
+        vars: { at: { $max: places } },
+        in: { $cond: [{ $gt: ["$$at", 100] }, { $substrCP: ["$content", { $subtract: ["$$at", 40] }, MATCH_LENGTH] }, null] },
+      },
+    },
+  };
+}
+
 // Only what a card shows. The full text is loaded when a note is opened.
 const SUMMARY = {
   title: 1, createdAt: 1, updatedAt: 1, __v: 1, pinned: 1, color: 1, labelIds: 1, folderId: 1,
-  archivedAt: 1, trashedAt: 1, purgeAt: 1, titleKey: 1, previewBody: 1, coverId: 1,
-  // Only for notes from before previews were stored.
-  body: { $cond: [{ $ifNull: ["$previewBody", false] }, null, "$body"] },
+  archivedAt: 1, trashedAt: 1, purgeAt: 1, titleKey: 1, previewBody: 1, coverId: 1, attachmentIds: 1, checklist: 1,
+  // Only for notes from before previews and checklist counts were stored.
+  body: { $cond: [{ $and: [{ $ifNull: ["$previewBody", false] }, { $ifNull: ["$checklist", false] }] }, null, "$body"] },
   preview: { $substrCP: ["$content", 0, PREVIEW_MAX] },
 };
 
@@ -165,28 +211,33 @@ export async function readListQuery(user, params) {
   const sort = readChoice(params, "sort", SORTS, "newest");
   const cursor = readText(params, "cursor");
   const size = readLimit(params);
+  const { conditions, words } = await readSearch(user, params);
+  const required = [...conditions, ...readContents(params)];
   const filter = {
     ...visibleNotes(user),
     ...VIEWS[view],
-    ...readLabel(params),
+    ...readLabels(params),
+    ...readPinned(params),
     ...(await readFolder(user, params)),
     ...readDates(params),
-    ...(await readSearch(user, params)),
+    ...(required.length > 0 && { $and: required }),
   };
+  const summary = { ...SUMMARY, ...matchFor(words) };
 
   const { compute = [], sort: order } = SORTS[sort];
   const after = cursor === undefined ? [] : [{ $match: readCursor(sort, cursor) }];
   // Pinned notes come whole with the first page, so the pages leave them out.
-  const splitsPinned = view === "active";
+  // With only pinned notes asked for, there is nothing to split.
+  const splitsPinned = view === "active" && !filter.pinned;
   const rest = splitsPinned ? { ...filter, pinned: { $ne: true } } : filter;
 
   return {
     filter,
     size,
     isFirstPage: cursor === undefined,
-    pinned: splitsPinned && [{ $match: { ...filter, pinned: true } }, { $sort: { _id: -1 } }, { $project: SUMMARY }],
+    pinned: splitsPinned && [{ $match: { ...filter, pinned: true } }, { $sort: { _id: -1 } }, { $project: summary }],
     // One extra note shows whether there is another page.
-    page: [{ $match: rest }, ...compute, ...after, { $sort: order }, { $limit: size + 1 }, { $project: SUMMARY }],
+    page: [{ $match: rest }, ...compute, ...after, { $sort: order }, { $limit: size + 1 }, { $project: summary }],
     cursorFor: (note) => writeCursor(sort, note),
   };
 }

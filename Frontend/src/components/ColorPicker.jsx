@@ -12,7 +12,7 @@ function Swatch({ color, isChosen }) {
       component="span"
       sx={[
         {
-          display: "grid", placeItems: "center", width: 40, height: 40, borderRadius: 1, color: "text.primary",
+          display: "grid", placeItems: "center", width: 36, height: 36, borderRadius: 1, color: "text.primary",
           border: isChosen ? "3px solid" : "1px solid", borderColor: isChosen ? "primary.main" : "text.secondary",
         },
         surface(color),
@@ -29,7 +29,7 @@ function ColorPicker({ value, onChange, disabled }) {
       aria-label="Color"
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}
+      sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))" }}
     >
       {Object.entries(COLORS).map(([key, { name }]) => (
         <FormControlLabel

@@ -7,7 +7,7 @@ import { audit } from "./audit.js";
 import { readFolderId } from "./folders.js";
 import { readLabelIds } from "./labels.js";
 import { PREVIEW_MAX, readListQuery } from "./listing.js";
-import { cleanBody, startOf } from "./richText.js";
+import { cleanBody, countTasks, startOf } from "./richText.js";
 import { dropVersions, findVersion, isDue, keepVersion, listVersions, textOf } from "./versions.js";
 
 const NOTE_ID = /^[0-9a-f]{24}$/i;
@@ -15,6 +15,8 @@ const CLIENT_KEY = /^[0-9a-f-]{36}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PINNED_MAX = 50;
 const DUPLICATE_KEY = 11000;
+
+const toChecklist = ({ done, total }) => (total > 0 ? { done, total } : null);
 
 // What a card shows. Notes from the list are plain records, so fields that
 // older notes lack need their defaults here.
@@ -25,6 +27,10 @@ const toSummary = (note) => ({
   // Notes formatted before previews were stored get theirs made here.
   preview_body: note.previewBody ?? (note.body ? startOf(note.body) : null),
   cover_id: note.coverId?.toString() ?? null,
+  file_count: note.attachmentIds?.length ?? 0,
+  checklist: toChecklist(note.checklist ?? countTasks(note.body)),
+  // Only in search results: where the word was found, if not near the start.
+  ...(note.match && { match: note.match }),
   created_at: note.createdAt,
   updated_at: note.updatedAt,
   revision: note.__v ?? 0,
@@ -61,6 +67,7 @@ function readFields(input) {
     previewBody: text.preview,
     coverId: text.cover,
     attachmentIds: text.files,
+    checklist: countTasks(text.body),
   };
 }
 
@@ -195,7 +202,7 @@ export async function getVersion(user, id, revision) {
 // so restoring can itself be undone.
 export async function restoreVersion(user, id, revision, body) {
   const { note, version } = await findVersionFor(user, "note:update", id, revision);
-  return writeText(user, note, textOf(version), readRevision(body), { mustKeep: true });
+  return writeText(user, note, { ...textOf(version), checklist: countTasks(version.body) }, readRevision(body), { mustKeep: true });
 }
 
 // Changes where a note belongs, not what it says. The revision and the edited

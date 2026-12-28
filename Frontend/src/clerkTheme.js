@@ -1,3 +1,5 @@
+import { FONT } from "./tokens";
+
 // Clerk draws outlines as faint shadows. These are stronger; a focused field
 // uses a thick ring in the main color instead.
 const shadow = (width, color) => ({
@@ -12,22 +14,26 @@ const outline = {
 // including dark mode, by reading the theme's CSS variables.
 export const appearance = {
   variables: {
-    colorPrimary: "var(--mui-palette-primary-main)",
-    colorPrimaryForeground: "var(--mui-palette-primary-contrastText)",
+    colorPrimary: "var(--mui-palette-ui-button)",
+    colorPrimaryForeground: "var(--mui-palette-ui-onButton)",
     colorBackground: "var(--mui-palette-background-paper)",
     colorForeground: "var(--mui-palette-text-primary)",
     colorMutedForeground: "var(--mui-palette-text-secondary)",
     colorNeutral: "var(--mui-palette-text-primary)",
     colorInput: "var(--mui-palette-background-paper)",
     colorInputForeground: "var(--mui-palette-text-primary)",
-    fontFamily: '"Atkinson Hyperlegible Next", system-ui, sans-serif',
+    fontFamily: FONT,
     fontSize: "1rem",
-    borderRadius: "6px",
+    borderRadius: "10px",
   },
   elements: {
+    // Links would otherwise use the button color, which is too dark on dark.
+    footerActionLink: { color: "var(--mui-palette-primary-main)" },
+    formResendCodeLink: { color: "var(--mui-palette-primary-main)" },
+    formFieldAction: { color: "var(--mui-palette-primary-main)" },
+    identityPreviewEditButton: { color: "var(--mui-palette-primary-main)" },
     cardBox: {
       border: "1px solid var(--mui-palette-divider)",
-      borderTop: "10px solid var(--mui-palette-pad-main)",
       boxShadow: "none",
     },
     card: { boxShadow: "none" },

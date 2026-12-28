@@ -7,6 +7,7 @@ import CodeBlockIcon from "@mui/icons-material/IntegrationInstructionsOutlined";
 import CodeIcon from "@mui/icons-material/Code";
 import DividerIcon from "@mui/icons-material/HorizontalRule";
 import ItalicIcon from "@mui/icons-material/FormatItalic";
+import MoreIcon from "@mui/icons-material/MoreHoriz";
 import LinkIcon from "@mui/icons-material/Link";
 import NumberedIcon from "@mui/icons-material/FormatListNumbered";
 import PhotoIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
@@ -18,6 +19,7 @@ import UndoIcon from "@mui/icons-material/Undo";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
+import Popover from "@mui/material/Popover";
 import Select from "@mui/material/Select";
 import Tooltip from "@mui/material/Tooltip";
 import { useEditorState } from "@tiptap/react";
@@ -55,7 +57,8 @@ function Tool({ label, keys, icon, isOn, ...props }) {
           onMouseDown={(event) => event.preventDefault()}
           sx={{
             p: 0.75, borderRadius: 1, color: "text.primary",
-            "&[aria-pressed=true]": { bgcolor: "primary.main", color: "primary.contrastText" },
+            "& svg": { fontSize: 22 },
+            "&[aria-pressed=true]": { bgcolor: "ui.accent", color: "primary.main" },
           }}
           {...props}
         >
@@ -88,8 +91,10 @@ function PickFiles({ accept, onPick, ...tool }) {
   );
 }
 
-function Toolbar({ editor, onAddFiles }) {
+// `isCompact` is for phones: one row, with the rest behind a button.
+function RichTextToolbar({ editor, isPage = false, isCompact = false, onAddFiles }) {
   const [link, setLink] = useState(null); // The address being edited, or null.
+  const [more, setMore] = useState(null);
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -114,59 +119,120 @@ function Toolbar({ editor, onAddFiles }) {
     setLink(null);
   }
 
+  const styleMenu = (
+    <Select
+      size="small"
+      variant="standard"
+      disableUnderline
+      value={state.style}
+      onChange={(event) => {
+        const level = event.target.value;
+        run((c) => (level ? c.setHeading({ level }) : c.setParagraph()));
+      }}
+      inputProps={{ "aria-label": "Text style" }}
+      // The editor takes focus back itself.
+      MenuProps={{ disableRestoreFocus: true }}
+      sx={{ px: 1, minWidth: 126, fontSize: "0.9375rem", fontWeight: 500 }}
+    >
+      <MenuItem value={0}>Normal text</MenuItem>
+      <MenuItem value={1}>Heading 1</MenuItem>
+      <MenuItem value={2}>Heading 2</MenuItem>
+      <MenuItem value={3}>Heading 3</MenuItem>
+    </Select>
+  );
+  const mark = (name) => tool(MARKS.find((m) => m.name === name), !state.canMark);
+  const block = (name) => tool(BLOCKS.find((b) => b.name === name));
+  const linkTool = (
+    <Tool
+      key="link"
+      label="Link"
+      icon={<LinkIcon />}
+      isOn={state.on.link}
+      disabled={!state.canMark}
+      onClick={() => setLink(editor.getAttributes("link").href ?? "")}
+    />
+  );
+  const divider = <Tool key="divider" label="Divider" icon={<DividerIcon />} onClick={() => run((c) => c.setHorizontalRule())} />;
+  const photo = <PickFiles key="photo" label="Add photo" icon={<PhotoIcon />} accept={PHOTO_TYPES} onPick={onAddFiles} />;
+  const attach = <PickFiles key="file" label="Attach file" icon={<AttachIcon />} accept={FILE_TYPES} onPick={onAddFiles} />;
+  const undo = <Tool key="undo" label="Undo" keys={`${MOD}Z`} icon={<UndoIcon />} disabled={!state.canUndo} onClick={() => run((c) => c.undo())} />;
+  const redo = <Tool key="redo" label="Redo" icon={<RedoIcon />} disabled={!state.canRedo} onClick={() => run((c) => c.redo())} />;
+
+  const linkDialog = link !== null && (
+    <LinkDialog
+      initial={link}
+      onClose={() => setLink(null)}
+      onSave={saveLink}
+      onRemove={() => {
+        editor.chain().focus().extendMarkRange("link").unsetLink().run();
+        setLink(null);
+      }}
+    />
+  );
+
+  if (isCompact) {
+    return (
+      <Box
+        role="toolbar"
+        aria-label="Formatting"
+        sx={{ display: "flex", justifyContent: "space-between", p: 0.75, "& button": { width: 42, height: 44 } }}
+      >
+        {mark("bold")}
+        {block("taskList")}
+        {block("bulletList")}
+        {photo}
+        {attach}
+        {undo}
+        {redo}
+        <Tool label="More formatting" icon={<MoreIcon />} aria-haspopup="dialog" aria-expanded={Boolean(more)} onClick={(event) => setMore(event.currentTarget)} />
+        <Popover
+          open={Boolean(more)}
+          anchorEl={more}
+          onClose={() => setMore(null)}
+          disableRestoreFocus
+          anchorOrigin={{ vertical: "top", horizontal: "right" }}
+          transformOrigin={{ vertical: "bottom", horizontal: "right" }}
+          slotProps={{ paper: { role: "dialog", "aria-label": "More formatting", sx: { p: 1.5, width: 260 } } }}
+        >
+          {styleMenu}
+          <Box sx={{ display: "flex", flexWrap: "wrap", mt: 1, "& button": { width: 44, height: 44 } }} onClick={() => setMore(null)}>
+            {["italic", "underline", "strike", "code"].map(mark)}
+            {linkTool}
+            {["orderedList", "blockquote", "codeBlock"].map(block)}
+            {divider}
+          </Box>
+        </Popover>
+        {linkDialog}
+      </Box>
+    );
+  }
+
+  const gap = (name) => <Box key={name} aria-hidden="true" sx={{ width: "1px", height: 20, mx: 0.75, bgcolor: "divider" }} />;
   return (
     <Box
       role="toolbar"
       aria-label="Formatting"
-      sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.25, p: 0.5, borderBottom: 1, borderColor: "divider" }}
+      sx={{
+        display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.25, p: 0.75, borderBottom: 1, borderColor: "divider",
+        ...(isPage && { justifyContent: "center", bgcolor: "background.default" }),
+      }}
     >
-      <Select
-        size="small"
-        variant="standard"
-        disableUnderline
-        value={state.style}
-        onChange={(event) => {
-          const level = event.target.value;
-          run((c) => (level ? c.setHeading({ level }) : c.setParagraph()));
-        }}
-        inputProps={{ "aria-label": "Text style" }}
-        // The editor takes focus back itself.
-        MenuProps={{ disableRestoreFocus: true }}
-        sx={{ px: 1, minWidth: 118 }}
-      >
-        <MenuItem value={0}>Normal text</MenuItem>
-        <MenuItem value={1}>Heading 1</MenuItem>
-        <MenuItem value={2}>Heading 2</MenuItem>
-        <MenuItem value={3}>Heading 3</MenuItem>
-      </Select>
-      {MARKS.map((mark) => tool(mark, !state.canMark))}
-      <Tool
-        label="Link"
-        icon={<LinkIcon />}
-        isOn={state.on.link}
-        disabled={!state.canMark}
-        onClick={() => setLink(editor.getAttributes("link").href ?? "")}
-      />
-      {BLOCKS.map((block) => tool(block))}
-      <Tool label="Divider" icon={<DividerIcon />} onClick={() => run((c) => c.setHorizontalRule())} />
-      <PickFiles label="Add photo" icon={<PhotoIcon />} accept={PHOTO_TYPES} onPick={onAddFiles} />
-      <PickFiles label="Attach file" icon={<AttachIcon />} accept={FILE_TYPES} onPick={onAddFiles} />
-      <Tool label="Undo" keys={`${MOD}Z`} icon={<UndoIcon />} disabled={!state.canUndo} onClick={() => run((c) => c.undo())} />
-      <Tool label="Redo" icon={<RedoIcon />} disabled={!state.canRedo} onClick={() => run((c) => c.redo())} />
-
-      {link !== null && (
-        <LinkDialog
-          initial={link}
-          onClose={() => setLink(null)}
-          onSave={saveLink}
-          onRemove={() => {
-            editor.chain().focus().extendMarkRange("link").unsetLink().run();
-            setLink(null);
-          }}
-        />
-      )}
+      {styleMenu}
+      {gap("a")}
+      {MARKS.map(({ name }) => mark(name))}
+      {linkTool}
+      {gap("b")}
+      {BLOCKS.map(({ name }) => block(name))}
+      {divider}
+      {gap("c")}
+      {photo}
+      {attach}
+      {gap("d")}
+      {undo}
+      {redo}
+      {linkDialog}
     </Box>
   );
 }
 
-export default Toolbar;
+export default RichTextToolbar;

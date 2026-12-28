@@ -5,9 +5,9 @@ import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
 import FolderSelect from "./FolderSelect";
 
-// `newFolder` comes from useNewFolder in the dialog around this.
-function NewFolderForm({ newFolder, folders }) {
-  const { name, setName, parentId, setParentId, isSaving, error, commit } = newFolder;
+// `newFolder` comes from useNewFolder in the panel around this.
+function NewFolderForm({ newFolder, folders, submitLabel, onSubmit }) {
+  const { name, setName, parentId, setParentId, isSaving, error } = newFolder;
   return (
     <Box
       component="form"
@@ -15,20 +15,16 @@ function NewFolderForm({ newFolder, folders }) {
       onSubmit={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        commit();
+        onSubmit();
       }}
-      sx={{ display: "grid", gap: 1.5, mt: 1 }}
+      sx={{ display: "grid", gap: 1.5, mt: 1.5 }}
     >
-      <Box sx={{ display: "flex", gap: 1 }}>
-        <TextField fullWidth size="small" label="New folder" value={name} onChange={(event) => setName(event.target.value)} />
-        <Button type="submit" variant="outlined" disabled={!name.trim() || isSaving} sx={{ flexShrink: 0 }}>
-          Add folder
-        </Button>
-      </Box>
+      <TextField size="small" label="New folder" value={name} onChange={(event) => setName(event.target.value)} />
       {folders.length > 0 && name.trim() && (
         <FolderSelect label="Put it in" value={parentId} folders={folders} onChange={setParentId} />
       )}
       {error && <Alert severity="error">{error}</Alert>}
+      {name.trim() && <Button type="submit" variant="contained" size="small" disabled={isSaving}>{submitLabel}</Button>}
     </Box>
   );
 }

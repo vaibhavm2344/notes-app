@@ -1,17 +1,19 @@
+import { dark, light } from "./tokens";
+
 // One entry per color the server accepts (Backend/models/colors.js).
 // `light` and `dark` are card backgrounds, checked for text contrast in
 // colors.test.js. `dot` marks labels.
 export const COLORS = {
-  none: { name: "No color", light: "#ffffff", dark: "#1e2436", dot: "#7d86a3" },
-  red: { name: "Red", light: "#fde4e1", dark: "#4a2529", dot: "#dc4437" },
-  orange: { name: "Orange", light: "#fde8d3", dark: "#49301f", dot: "#d26a12" },
-  yellow: { name: "Yellow", light: "#fcf0bd", dark: "#43391b", dot: "#a8820a" },
-  green: { name: "Green", light: "#ddf2dc", dark: "#213e2b", dot: "#3a944c" },
-  teal: { name: "Teal", light: "#d5f0ee", dark: "#1b3d41", dot: "#1b8f96" },
-  blue: { name: "Blue", light: "#dce8fd", dark: "#223659", dot: "#4a7be8" },
-  purple: { name: "Purple", light: "#eae1fb", dark: "#382f57", dot: "#9068e0" },
-  pink: { name: "Pink", light: "#fce0ee", dark: "#47293c", dot: "#d0488c" },
-  gray: { name: "Gray", light: "#e4e7ee", dark: "#343b4d", dot: "#7b8292" },
+  none: { name: "No color", light: light.card, dark: dark.card, dot: "#7d86a3" },
+  red: { name: "Red", light: "#fef1f0", dark: "#46262b", dot: "#dc4437" },
+  orange: { name: "Orange", light: "#fef3e8", dark: "#432f20", dot: "#d26a12" },
+  yellow: { name: "Yellow", light: "#fef9e3", dark: "#3a3218", dot: "#a8820a" },
+  green: { name: "Green", light: "#eaf8f1", dark: "#17362e", dot: "#3a944c" },
+  teal: { name: "Teal", light: "#e6f7f6", dark: "#163639", dot: "#1b8f96" },
+  blue: { name: "Blue", light: "#edf4fe", dark: "#1b3154", dot: "#4a7be8" },
+  purple: { name: "Purple", light: "#f4f0fe", dark: "#2e2650", dot: "#9068e0" },
+  pink: { name: "Pink", light: "#fef0f6", dark: "#42263a", dot: "#d0488c" },
+  gray: { name: "Gray", light: "#eef2f6", dark: "#2a3447", dot: "#7b8292" },
 };
 
 const find = (color) => COLORS[color] ?? COLORS.none;

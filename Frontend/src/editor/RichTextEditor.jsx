@@ -7,7 +7,9 @@ import { uploadFile } from "../api";
 import { extensions } from "./extensions";
 import { preparePhoto } from "./files";
 import SelectedFile from "./SelectedFile";
-import Toolbar from "./Toolbar";
+import { useKeyboardHeight } from "../hooks/useKeyboardHeight";
+import { SIZES } from "../tokens";
+import RichTextToolbar from "./RichTextToolbar";
 
 const styles = {
   "& .tiptap": {
@@ -26,9 +28,9 @@ const styles = {
     "& li[data-checked] > div": { flex: 1, minWidth: 0 },
     "& li[data-checked=true] > div > p": { textDecoration: "line-through", color: "text.secondary" },
     "& input[type=checkbox]": { width: 24, height: 24, m: 0, verticalAlign: "middle", accentColor: "var(--mui-palette-primary-main)" },
-    "& blockquote": { mx: 0, my: 1, pl: 2, borderLeft: "4px solid", borderColor: "pad.main" },
-    "& code": { px: 0.5, py: 0.25, borderRadius: 0.5, bgcolor: "action.selected", fontSize: "0.9375em" },
-    "& pre": { my: 1, p: 1.5, borderRadius: 1, bgcolor: "action.selected", whiteSpace: "pre-wrap" },
+    "& blockquote": { mx: 0, my: 1, pl: 2, borderLeft: "3px solid", borderColor: "primary.main" },
+    "& code": { px: 0.5, py: 0.25, borderRadius: 0.5, bgcolor: "ui.code", fontSize: "0.9375em" },
+    "& pre": { my: 1, p: 1.5, borderRadius: 1, bgcolor: "ui.code", whiteSpace: "pre-wrap" },
     "& pre code": { p: 0, bgcolor: "transparent" },
     "& hr": { my: 2, border: 0, borderTop: "2px solid", borderColor: "divider" },
     "& hr.ProseMirror-selectednode": { borderColor: "primary.main" },
@@ -65,7 +67,9 @@ function insertBlock(editor, node) {
 
 // `initialBody` is read once. To load other text, give the editor a new `key`.
 // `onBusy` gets a promise for each upload, so nothing closes before it ends.
-function RichTextEditor({ initialBody, isReadOnly = false, autoFocus = false, onChange, onBusy }) {
+// `isPage` fills the page and puts `heading` above the text. Otherwise it is a
+// box. On phones, the page has its tools at the bottom, near the thumb.
+function RichTextEditor({ initialBody, isPage = false, isPhone = false, heading, isReadOnly = false, autoFocus = false, onChange, onBusy }) {
   const [adding, setAdding] = useState(0); // Files still on their way.
   const [error, setError] = useState("");
   const addRef = useRef(null);
@@ -123,25 +127,61 @@ function RichTextEditor({ initialBody, isReadOnly = false, autoFocus = false, on
     editor?.setEditable(!isReadOnly, false);
   }, [editor, isReadOnly]);
 
+  const keyboardHeight = useKeyboardHeight(isPage && isPhone);
   if (!editor) return null;
+
+  const isAtBottom = isPage && isPhone;
+  const tools = (
+    <Box
+      sx={{
+        zIndex: 2, bgcolor: "background.paper",
+        ...(isAtBottom
+          ? { position: "fixed", insetInline: 0, bottom: keyboardHeight, borderTop: isReadOnly ? 0 : 1, borderTopColor: "divider", pb: keyboardHeight ? 0 : "env(safe-area-inset-bottom)" }
+          : { position: "sticky", top: isPage ? SIZES.header : 0, borderRadius: isPage ? 0 : 1 }), // Stays in view while a long note scrolls.
+      }}
+    >
+      {isAtBottom && error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
+      <SelectedFile editor={editor} isReadOnly={isReadOnly} />
+      {!isReadOnly && <RichTextToolbar editor={editor} isPage={isPage} isCompact={isAtBottom} onAddFiles={startAdding} />}
+      {!isAtBottom && error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
+    </Box>
+  );
+  const text = (
+    <>
+      <EditorContent editor={editor} />
+      <Typography role="status" variant="body2" sx={{ px: isPage ? 0 : 2, pb: adding > 0 ? 1.5 : 0, fontWeight: 600 }}>
+        {adding > 0 && (adding === 1 ? "Adding 1 file…" : `Adding ${adding} files…`)}
+      </Typography>
+    </>
+  );
+
+  if (isPage) {
+    return (
+      <Box sx={{ flex: 1, ...styles }}>
+        {!isAtBottom && tools}
+        <Box
+          sx={{
+            maxWidth: SIZES.text, mx: "auto", px: { xs: 2.5, sm: 3.5 },
+            "& .tiptap.tiptap": { minHeight: "45vh", px: 0, pt: 0, pb: 4, fontSize: "1.0625rem", lineHeight: 1.65 },
+          }}
+        >
+          {heading}
+          {text}
+        </Box>
+        {isAtBottom && tools}
+      </Box>
+    );
+  }
   return (
     <Box
       sx={{
-        border: 1, borderColor: "text.secondary", borderRadius: 1,
+        border: 1, borderColor: isReadOnly ? "divider" : "ui.field", borderRadius: 1,
         "&:focus-within": { borderColor: "primary.main", boxShadow: "0 0 0 1px var(--mui-palette-primary-main)" },
         ...styles,
       }}
     >
-      {/* Stays in view while a long note scrolls. */}
-      <Box sx={{ position: "sticky", top: 0, zIndex: 1, bgcolor: "background.paper", borderRadius: 1 }}>
-        {!isReadOnly && <Toolbar editor={editor} onAddFiles={startAdding} />}
-        <SelectedFile editor={editor} isReadOnly={isReadOnly} />
-        {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
-      </Box>
-      <EditorContent editor={editor} />
-      <Typography role="status" variant="body2" sx={{ px: 2, pb: adding > 0 ? 1.5 : 0, fontWeight: 600 }}>
-        {adding > 0 && (adding === 1 ? "Adding 1 file…" : `Adding ${adding} files…`)}
-      </Typography>
+      {tools}
+      {text}
     </Box>
   );
 }

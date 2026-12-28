@@ -1,6 +1,6 @@
 # UI/UX audit and redesign proposal
 
-29 December 2026. **Status: waiting for the owner's approval. No app code has changed.**
+29 December 2026. **Status: approved and built, all eight stages.** The result is at the end; the rest is the audit as it was approved.
 
 Checked at commit `c9cdbc7` in a real browser with 8 realistic notes, at 375, 390, 768, 1024, 1440 and 1920 px, in light and dark. Drawings of the proposal are in the private canvas "Notes app redesign proposal".
 
@@ -123,3 +123,25 @@ Each ends with the build, tests, a browser run, a check of console and network e
 **Main risk:** stage 4, because it moves the code that protects unsaved text. The autosave code stays as it is, and leaving the page by link, Back button, reload or closing the tab is tested in a browser.
 
 **Rollback:** the work is on the branch `ui-redesign`, one commit per stage. `main` stays as it is until the owner pushes, and earlier code runs on the same data.
+
+## Result
+
+| Measure | Before | After |
+|---|---|---|
+| Whole notes on screen, 1440 x 900 | 2 | 6 |
+| Whole notes on screen, 375 x 812 | 1 | 2 |
+| Where the first note starts on a 375 px phone | 450 px | 143 px |
+| Formatting tools on a phone | Three rows, 121 px | One row |
+| Sideways scroll at 320 to 1920 px | None | None |
+
+Built differently from the plan:
+
+- Settings and Help are small dialogs opened from the sidebar. Theme, order and layout are kept in the browser, not in the account.
+- History still opens in a dialog, because it needs room for the list and the text.
+- On phones there is no Done button. The Back arrow saves and closes.
+- Folders and labels are edited one at a time from their own menu, in place of the two "manage" windows.
+
+Still open:
+
+- **Reminders** are left out until the feature exists.
+- **iPhone keyboard:** the tools at the bottom are written to stay above it, but this could only be tested in a simulated phone. Check it on a real iPhone.

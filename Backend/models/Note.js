@@ -21,6 +21,9 @@ const noteSchema = new mongoose.Schema(
     // The start of `body`, for cards, and the first photo in it.
     previewBody: { type: mongoose.Schema.Types.Mixed, default: null },
     coverId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    // { done, total } of the checklist items. Notes from before this field have
+    // none, and get theirs worked out when they are listed.
+    checklist: { type: mongoose.Schema.Types.Mixed },
     // When a version was last kept, and who wrote the present text.
     versionedAt: { type: Date, default: null },
     editedBy: { type: String, default: null },
@@ -41,8 +44,9 @@ const noteSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Matches the list query exactly, so MongoDB never sorts in memory.
+// These match the list query in its usual orders, so MongoDB never sorts in memory.
 noteSchema.index({ userId: 1, createdAt: -1, _id: -1 });
+noteSchema.index({ userId: 1, updatedAt: -1, _id: -1 });
 
 noteSchema.index(
   { userId: 1, clientKey: 1 },

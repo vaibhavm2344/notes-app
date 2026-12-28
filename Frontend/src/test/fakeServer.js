@@ -4,7 +4,7 @@ import { measure } from "../editor/content";
 const VIEW = (n) => (n.trashed_at ? "trash" : n.archived ? "archive" : "active");
 
 export const makeNote = (id, title, content = "", extra = {}) => ({
-  id, title, content, body: null, preview_body: null, cover_id: null, preview: content, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", revision: 0,
+  id, title, content, body: null, preview_body: null, cover_id: null, file_count: 0, checklist: null, preview: content, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", revision: 0,
   pinned: false, color: "none", label_ids: [], folder_id: null, archived: false, trashed_at: null, purge_at: null, ...extra,
 });
 
@@ -19,6 +19,16 @@ export function startFakeServer({ notes = [], labels = [], folders = [], version
 
   function handle(method, url, body) {
     const [, , resource, id, action] = url.pathname.split("/");
+    if (resource === "counts") {
+      const active = db.notes.filter((n) => VIEW(n) === "active");
+      const tally = (ids) => ids.reduce((sum, key) => ({ ...sum, [key]: (sum[key] ?? 0) + 1 }), {});
+      return reply({
+        active: active.length,
+        pinned: active.filter((n) => n.pinned).length,
+        folders: tally(active.map((n) => n.folder_id).filter(Boolean)),
+        labels: tally(active.flatMap((n) => n.label_ids)),
+      });
+    }
     if (resource === "labels") {
       const label = db.labels.find((l) => l.id === id);
       if (method === "GET") return reply({ labels: db.labels });
@@ -64,10 +74,13 @@ export function startFakeServer({ notes = [], labels = [], folders = [], version
       const all = db.notes.filter(
         (n) =>
           (ask.view === "all" ? VIEW(n) !== "trash" : VIEW(n) === ask.view) &&
-          (!ask.label || n.label_ids.includes(ask.label)) &&
+          (!ask.label || ask.label.split(",").every((l) => n.label_ids.includes(l))) &&
+          (!ask.pinned || n.pinned) &&
+          (!ask.has?.includes("checklist") || n.checklist) &&
+          (!ask.has?.includes("code") || JSON.stringify(n.body)?.includes("codeBlock")) &&
           (!ask.folder || n.folder_id === ask.folder) &&
-          (!ask.from || n.created_at >= ask.from) &&
-          (!ask.to || n.created_at < ask.to) &&
+          (!ask.from || n[ask.by === "edited" ? "updated_at" : "created_at"] >= ask.from) &&
+          (!ask.to || n[ask.by === "edited" ? "updated_at" : "created_at"] < ask.to) &&
           words.every((w) => `${n.title} ${n.content}`.toLowerCase().includes(w))
       );
       const start = Number(ask.cursor ?? 0);

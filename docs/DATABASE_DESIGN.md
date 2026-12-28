@@ -14,6 +14,7 @@ MongoDB, through Mongoose. Models are in `Backend/models`.
 | `content` | The same text without formatting, for search and previews |
 | `attachmentIds` | Files shown in `body` |
 | `previewBody`, `coverId` | The start of `body` and its first photo, for cards |
+| `checklist` | `{ done, total }` of the checklist items. Missing in older notes, where it is worked out when listed |
 | `clientKey` | Random key from the client, so a repeated request makes one note |
 | `createdAt`, `updatedAt` | Set automatically |
 | `__v` | Revision number, raised by each edit |
@@ -22,7 +23,7 @@ MongoDB, through Mongoose. Models are in `Backend/models`.
 | `archivedAt`, `trashedAt` | Set while the note is in the archive or trash |
 | `purgeAt` | Set only in the trash. MongoDB deletes the note after this time |
 
-Index: `userId, createdAt (newest first), _id`. It matches the list query, so nothing is sorted in memory.
+Indexes: `userId, createdAt (newest first), _id`, and the same with `updatedAt`. They match the two usual orders of the list.
 
 Expiry index: `purgeAt`. MongoDB checks it about once a minute and skips notes where the field is empty or missing.
 
@@ -89,6 +90,10 @@ An hourly job in the server deletes unused files.
 ### Why files are in MongoDB
 
 This needs no extra service or account, and files are private from the start. The cost is space: files count towards the size of the database plan and its backups. If that gets tight, move the bytes to a storage service such as Amazon S3 or Cloudflare R2. Only `services/attachments.js` reads and writes them, so nothing else would change.
+
+## Interface redesign migration
+
+Nothing needs converting. Notes get `checklist` when they are next edited. Starting the server adds the index on `updatedAt`. **Rollback:** older code ignores both.
 
 ## Folders and history migration
 

@@ -32,6 +32,77 @@ async function allPages(params) {
   return seen;
 }
 
+const nodes = (...content) => ({ type: "doc", content });
+const line = (text) => ({ type: "paragraph", content: [{ type: "text", text }] });
+const tasks = (...ticks) => ({ type: "taskList", content: ticks.map((checked) => ({ type: "taskItem", attrs: { checked }, content: [line("x")] })) });
+
+describe("filters", () => {
+  test("a note must have every label asked for", async () => {
+    const [a, b] = await Label.create([{ userId: "user_Alice", name: "A", nameKey: "a" }, { userId: "user_Alice", name: "B", nameKey: "b" }]);
+    await add({ title: "both", labelIds: [a._id, b._id] }, { title: "one", labelIds: [a._id] });
+    assert.deepEqual((await titles({ label: a.id })).sort(), ["both", "one"]);
+    assert.deepEqual(await titles({ label: `${a.id},${b.id}` }), ["both"]);
+  });
+
+  test("by date of editing, and only pinned, in the order asked for", async () => {
+    await add(
+      { title: "old", createdAt: day(1), updatedAt: day(20), pinned: true },
+      { title: "new", createdAt: day(10), updatedAt: day(11), pinned: true },
+      { title: "loose", createdAt: day(2), updatedAt: day(21) }
+    );
+    const from = day(15).toISOString();
+    assert.deepEqual((await titles({ from, by: "edited" })).sort(), ["loose", "old"]);
+    assert.deepEqual(await titles({ from }), []);
+    assert.deepEqual(await titles({ pinned: "true", sort: "oldest" }), ["old", "new"]);
+    assert.deepEqual(await titles({ pinned: "true", from, by: "edited" }), ["old"]);
+  });
+
+  test("by what a note contains, also in notes from before this was stored", async () => {
+    await post({ title: "list", body: nodes(tasks(true, false, false)) });
+    await post({ title: "code", body: nodes({ type: "codeBlock", content: [{ type: "text", text: "x" }] }) });
+    await post({ title: "plain", content: "x" });
+    await Note.collection.insertOne({ userId: "user_Alice", title: "old list", content: "x", body: nodes(tasks(true)), createdAt: day(1), updatedAt: day(1), __v: 0 });
+    assert.deepEqual((await titles({ has: "checklist" })).sort(), ["list", "old list"]);
+    assert.deepEqual(await titles({ has: "code" }), ["code"]);
+    assert.deepEqual(await titles({ has: "code,checklist" }), []);
+    assert.deepEqual(await titles({ has: "file" }), []);
+    assert.deepEqual(await titles({ has: "photo" }), []);
+  });
+
+  test("cards say how far a checklist is, and it follows edits", async () => {
+    const { json: note } = await post({ title: "list", body: nodes(tasks(true, false)) });
+    assert.deepEqual(note.checklist, { done: 1, total: 2 });
+    await Note.collection.insertOne({ userId: "user_Alice", title: "old", content: "x", body: nodes(tasks(true)), previewBody: nodes(line("x")), createdAt: day(1), updatedAt: day(1), __v: 0 });
+    const listed = (await get({ sort: "title" })).json.notes;
+    assert.deepEqual(listed.map((n) => n.checklist), [{ done: 1, total: 2 }, { done: 1, total: 1 }]);
+    const { json: next } = await api.request("PUT", `/api/notes/${note.id}`, { token: alice, body: { title: "list", body: nodes(line("none")), revision: 0, keepCurrent: true } });
+    assert.equal(next.checklist, null);
+    const back = await api.request("POST", `/api/notes/${note.id}/versions/0/restore`, { token: alice, body: { revision: 1 } });
+    assert.deepEqual(back.json.checklist, { done: 1, total: 2 });
+  });
+
+  test("a word far down comes with the text around it", async () => {
+    await add({ title: "far", content: `${"filler ".repeat(200)}the $title needle here` }, { title: "near", content: "needle" });
+    const matches = async (q) => Object.fromEntries((await get({ q })).json.notes.map((n) => [n.title, n.match]));
+    assert.match((await matches("needle")).far, /the \$title needle here$/);
+    assert.equal((await matches("needle")).near, undefined);
+    assert.match((await matches("$title")).far, /needle here$/);
+    assert.equal((await get({})).json.notes[0].match, undefined);
+  });
+});
+
+test("counts notes per place, folder and label, and only your own", async () => {
+  const label = await Label.create({ userId: "user_Alice", name: "A", nameKey: "a" });
+  const { json: folder } = await api.request("POST", "/api/folders", { token: alice, body: { name: "F" } });
+  const place = { labelIds: [label._id], folderId: folder.id };
+  await add({ title: "1", pinned: true, ...place }, { title: "2", ...place }, { title: "3", archivedAt: day(1), ...place }, { title: "4", trashedAt: day(1), ...place });
+  await Note.create({ userId: "user_alice", title: "not hers", ...place });
+  const counts = async (token) => (await api.request("GET", "/api/counts", { token })).json;
+  assert.deepEqual(await counts(alice), { active: 2, pinned: 1, archive: 1, trash: 1, folders: { [folder.id]: 2 }, labels: { [label.id]: 2 } });
+  assert.equal((await counts(twin)).active, 1);
+  assert.equal((await api.request("GET", "/api/counts")).status, 401);
+});
+
 describe("search", () => {
   test("every word must match, in the title, text or a label's name", async () => {
     const label = await Label.create({ userId: "user_Alice", name: "Travel", nameKey: "travel" });
@@ -73,7 +144,7 @@ describe("search", () => {
   test("refuses invalid parameters", async () => {
     for (const query of [
       `q=${"x".repeat(201)}`, "q=a&q=b", "sort=color", "sort=constructor", "view=active&view=trash", "label=abc",
-      "from=yesterday", "from=2026-01-01", "to=2026-13-01T00:00:00Z", "cursor=abc",
+      "from=yesterday", "from=2026-01-01", "to=2026-13-01T00:00:00Z", "cursor=abc", "by=name", "has=sql", "has=constructor", "pinned=maybe", `label=${"a".repeat(24)},x`,
     ]) {
       assert.equal((await api.request("GET", `/api/notes?${query}`, { token: alice })).status, 400, query.slice(0, 40));
     }

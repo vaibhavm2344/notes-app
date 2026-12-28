@@ -5,7 +5,7 @@ import NotePreview from "../components/NotePreview";
 
 const text = (value, ...marks) => ({ type: "text", text: value, marks: marks.map((type) => ({ type })) });
 const p = (...content) => ({ type: "paragraph", content });
-const show = (...content) => render(<NotePreview body={{ type: "doc", content }} />).container;
+const show = (...content) => render(<NotePreview words={[]} body={{ type: "doc", content }} />).container;
 
 test("each format looks different on a card", () => {
   const box = show(

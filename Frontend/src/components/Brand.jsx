@@ -5,7 +5,7 @@ function Brand({ size = 28 }) {
   return (
     <Box
       component="span"
-      sx={{ display: "inline-flex", alignItems: "center", gap: 1.25, fontWeight: 700, fontSize: "1.375rem" }}
+      sx={{ display: "inline-flex", alignItems: "center", gap: 1.25, fontWeight: 700, fontSize: "1.125rem" }}
     >
       <img src="/favicon.svg" alt="" width={size} height={size} />
       Notes

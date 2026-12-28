@@ -1,7 +1,7 @@
 export const SORTS = {
+  edited: "Recently edited",
   newest: "Newest first",
   oldest: "Oldest first",
-  edited: "Recently edited",
   title: "Title A to Z",
 };
 
@@ -70,3 +70,42 @@ export function formatDate(value) {
 
 export const formatDateTime = (value) =>
   new Date(value).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+// "5 min ago" for today, then a day. `now` is a time in milliseconds.
+export function formatAgo(value, now) {
+  const date = new Date(value);
+  const minutes = Math.floor((now - date) / 60_000);
+  if (Number.isNaN(minutes)) return "";
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const today = new Date(now);
+  const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const hours = Math.floor(minutes / 60);
+  if (date >= midnight) return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (date >= yesterday) return "Yesterday";
+  const isThisYear = date.getFullYear() === today.getFullYear();
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(!isThisYear && { year: "numeric" }) });
+}
+
+// For the editor: "Saved at 9:42 PM", or "Saved 26 Dec" on another day.
+export function formatSaved(value, now = Date.now()) {
+  const date = new Date(value);
+  if (date.toDateString() === new Date(now).toDateString()) {
+    return `Saved at ${date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  }
+  return `Saved ${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+}
+
+export const toWords = (search) => [...new Set(search.toLowerCase().split(/\s+/).filter(Boolean))];
+
+// Cuts text into parts, marking the ones that match a word.
+export function splitMatches(text, words) {
+  if (words.length === 0 || !text) return [{ text, isMatch: false }];
+  const pattern = words.toSorted((a, b) => b.length - a.length).map((w) => w.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&"));
+  // Splitting on a group keeps the matches, at the odd places.
+  return text
+    .split(new RegExp(`(${pattern.join("|")})`, "i"))
+    .map((part, i) => ({ text: part, isMatch: i % 2 === 1 }))
+    .filter((part) => part.text);
+}

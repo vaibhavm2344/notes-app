@@ -1,82 +1,103 @@
 import { createTheme } from "@mui/material/styles";
+import { dark, FONT, light, RADIUS } from "./tokens";
 
-// The look is a legal pad: ballpoint-blue ink for text and actions, yellow for
-// the binding strip and logo only. Text is never placed on yellow in white.
-const YELLOW = "#f5ba13";
+const palette = (t, onPrimary) => ({
+  primary: { main: t.primary, contrastText: onPrimary },
+  success: { main: t.success },
+  error: { main: t.error, ...(onPrimary !== "#ffffff" && { contrastText: "#450a0a" }) },
+  background: { default: t.background, paper: t.surface },
+  text: { primary: t.text, secondary: t.textSoft },
+  divider: t.border,
+  // Not MUI's own. In `sx`, use them as "ui.card" and so on.
+  ui: {
+    card: t.card, field: t.field, accent: t.accent, progress: t.progress, code: t.code, match: t.match,
+    button: t.button, buttonHover: t.buttonHover, onButton: t.onButton,
+  },
+});
+
+const ui = (name) => `var(--mui-palette-ui-${name})`;
+const color = (name) => `var(--mui-palette-${name})`;
 
 const theme = createTheme({
   cssVariables: { colorSchemeSelector: "class" },
   colorSchemes: {
-    light: {
-      palette: {
-        primary: { main: "#1f3a93", dark: "#172c70", contrastText: "#ffffff" },
-        error: { main: "#b3261e" },
-        pad: { main: YELLOW, ink: "#1f3a93" },
-        background: { default: "#f3f5fa", paper: "#ffffff" },
-        text: { primary: "#1a2036", secondary: "#535b76" },
-        divider: "#d5dae8",
-      },
-    },
-    dark: {
-      palette: {
-        primary: { main: "#b3c2ff", dark: "#d0daff", contrastText: "#141a33" },
-        error: { main: "#ffb4ab", contrastText: "#410002" },
-        pad: { main: YELLOW, ink: "#1f3a93" },
-        background: { default: "#141826", paper: "#1e2436" },
-        text: { primary: "#eceff9", secondary: "#aeb6cf" },
-        divider: "#39415a",
-      },
-    },
+    light: { palette: palette(light, "#ffffff") },
+    dark: { palette: palette(dark, "#1e1b4b") },
   },
-  shape: { borderRadius: 6 },
+  shape: { borderRadius: RADIUS.base },
   typography: {
-    fontFamily: '"Atkinson Hyperlegible Next", system-ui, sans-serif',
-    h1: { fontSize: "1.75rem", fontWeight: 700, lineHeight: 1.2 },
-    h2: { fontSize: "1.1875rem", fontWeight: 700, lineHeight: 1.3 },
-    body1: { fontSize: "1.0625rem", lineHeight: 1.55 },
-    body2: { fontSize: "0.9375rem", lineHeight: 1.5 },
-    button: { fontSize: "1rem", fontWeight: 600, textTransform: "none" },
+    fontFamily: FONT,
+    h1: { fontSize: "1.625rem", fontWeight: 700, lineHeight: 1.25, letterSpacing: "-0.02em" },
+    h2: { fontSize: "1rem", fontWeight: 600, lineHeight: 1.35 },
+    body1: { fontSize: "1rem", lineHeight: 1.55 },
+    body2: { fontSize: "0.875rem", lineHeight: 1.5 },
+    button: { fontSize: "0.9375rem", fontWeight: 600, textTransform: "none" },
   },
   components: {
     MuiButtonBase: {
       defaultProps: { disableRipple: true },
       styleOverrides: {
         root: {
-          "&.Mui-focusVisible": {
-            outline: "3px solid var(--mui-palette-primary-main)",
-            outlineOffset: 2,
-          },
+          "&.Mui-focusVisible": { outline: `3px solid ${color("primary-main")}`, outlineOffset: 2 },
         },
       },
     },
     MuiButton: {
       defaultProps: { disableElevation: true },
-      styleOverrides: { sizeSmall: { fontSize: "0.9375rem" } },
+      styleOverrides: {
+        root: { minHeight: 40, borderRadius: 10 },
+        sizeSmall: { minHeight: 34, borderRadius: RADIUS.base, fontSize: "0.875rem" },
+        // The main button is the same indigo in both themes.
+        containedPrimary: {
+          backgroundColor: ui("button"),
+          color: ui("onButton"),
+          "&:hover": { backgroundColor: ui("buttonHover") },
+        },
+        outlinedPrimary: {
+          color: color("text-primary"),
+          borderColor: ui("field"),
+          fontWeight: 500,
+          "&:hover": { borderColor: color("primary-main"), backgroundColor: ui("accent") },
+        },
+      },
     },
-    // Labels shrink to 75% above a field; this keeps them near 15px. The
-    // outline needs the same size so its gap fits the label.
-    MuiInputLabel: { styleOverrides: { root: { fontSize: "1.2rem" } } },
-    MuiOutlinedInput: { styleOverrides: { notchedOutline: { fontSize: "1.2rem" } } },
+    MuiOutlinedInput: {
+      styleOverrides: {
+        root: {
+          borderRadius: 10,
+          "&:hover:not(.Mui-focused, .Mui-error) .MuiOutlinedInput-notchedOutline": { borderColor: color("text-secondary") },
+        },
+        notchedOutline: { borderColor: ui("field"), "& legend": { fontSize: "0.85em" } },
+      },
+    },
+    // MUI shrinks labels to 75% above a field, which is only 12px. The outline
+    // above uses the same 85%, so that its gap fits the label.
+    MuiInputLabel: {
+      styleOverrides: { outlined: { "&.MuiInputLabel-shrink": { transform: "translate(14px, -9px) scale(0.85)" } } },
+    },
     // Dark mode must not tint raised surfaces.
     MuiPaper: { styleOverrides: { root: { backgroundImage: "none" } } },
+    MuiDialog: { styleOverrides: { paper: { borderRadius: RADIUS.dialog } } },
+    MuiDialogTitle: { styleOverrides: { root: { fontSize: "1.1875rem", fontWeight: 700 } } },
+    MuiPopover: {
+      styleOverrides: { paper: { borderRadius: RADIUS.card, border: `1px solid ${color("divider")}` } },
+    },
+    MuiMenuItem: { styleOverrides: { root: { fontSize: "0.9375rem", minHeight: 40 } } },
+    MuiListItemIcon: { styleOverrides: { root: { color: color("text-secondary") } } },
     // MUI's default placeholder is too faint to read comfortably.
     MuiInputBase: {
-      styleOverrides: {
-        input: { "&::placeholder": { color: "var(--mui-palette-text-secondary)", opacity: 1 } },
-      },
+      styleOverrides: { input: { "&::placeholder": { color: color("text-secondary"), opacity: 1 } } },
     },
     MuiToggleButton: {
       styleOverrides: {
         root: {
-          color: "var(--mui-palette-text-secondary)",
-          "&.Mui-selected, &.Mui-selected:hover": {
-            color: "var(--mui-palette-primary-contrastText)",
-            backgroundColor: "var(--mui-palette-primary-main)",
-          },
+          color: color("text-secondary"),
+          borderColor: ui("field"),
+          "&.Mui-selected, &.Mui-selected:hover": { color: color("primary-main"), backgroundColor: ui("accent") },
         },
       },
     },
-    MuiTooltip: { styleOverrides: { tooltip: { fontSize: "0.875rem" } } },
+    MuiTooltip: { styleOverrides: { tooltip: { fontSize: "0.8125rem" } } },
   },
 });
 

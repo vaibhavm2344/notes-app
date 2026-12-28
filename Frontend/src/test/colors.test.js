@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { COLORS } from "../colors";
 import theme from "../theme";
+import * as tokens from "../tokens";
 
 function luminance(hex) {
   const [r, g, b] = [1, 3, 5]
@@ -23,5 +24,17 @@ for (const scheme of ["light", "dark"]) {
     expect(contrast(primary.main, color[scheme])).toBeGreaterThan(3);
     expect(contrast(error.main, color[scheme])).toBeGreaterThan(3);
     expect(contrast(color.dot, background.paper)).toBeGreaterThan(3);
+  });
+}
+
+// Pairs that are not cards. 3 is enough for the edge of a field.
+for (const [name, t] of Object.entries({ light: tokens.light, dark: tokens.dark })) {
+  test.each([
+    ["text", "background", 4.5], ["textSoft", "background", 4.5], ["textSoft", "surface", 4.5], ["textSoft", "accent", 4.5],
+    ["primary", "surface", 4.5], ["primary", "accent", 4.5], ["primary", "background", 4.5], ["onButton", "button", 4.5],
+    ["success", "surface", 4.5], ["error", "surface", 4.5], ["text", "match", 4.5], ["text", "code", 4.5],
+    ["field", "surface", 3], ["field", "background", 3], ["field", "card", 3],
+  ])(`${name}: %s on %s`, (a, b, least) => {
+    expect(contrast(t[a], t[b])).toBeGreaterThan(least);
   });
 }

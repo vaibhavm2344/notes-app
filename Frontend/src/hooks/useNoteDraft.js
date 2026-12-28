@@ -18,7 +18,7 @@ const isSame = (note, draft) => note.title === draft.title && note.body !== null
 // Loads a note into an editable draft and keeps it saved. With no `noteId` it
 // starts a new note, which is created on the first save. `start` holds what a
 // new note begins with: labelIds, folderId and maybe a template.
-export function useNoteDraft({ noteId, start, isReadOnly, onSaved }) {
+export function useNoteDraft({ noteId, start, onSaved }) {
   const [load, setLoad] = useState({ state: noteId ? "loading" : "ready", error: "" });
   const [note, setNote] = useState(null); // The saved version.
   const [current, setCurrent] = useState(() => {
@@ -105,7 +105,7 @@ export function useNoteDraft({ noteId, start, isReadOnly, onSaved }) {
   }, [noteId, open]);
 
   function edit(change) {
-    if (isReadOnly) return;
+    if (saved.current?.trashed_at) return;
     draft.current = { ...draft.current, ...change };
     setCurrent(draft.current);
     const { title, body } = draft.current;
@@ -142,18 +142,20 @@ export function useNoteDraft({ noteId, start, isReadOnly, onSaved }) {
     setBody: (body) => edit({ body, ...measure(body) }),
     flush: autosave.flush,
     isDirty: autosave.isDirty,
+    savedId: () => saved.current?.id ?? null,
 
     isUntouchedNew: !note && status.state === "saved",
 
     labelIds: note?.label_ids ?? newPlace.labelIds,
     folderId: note ? note.folder_id : newPlace.folderId,
-    // Takes { labelIds } or { folderId }.
+    // Takes any of labelIds, folderId, pinned, archived and color. The last
+    // three need a note that has been created.
     async organize(change) {
       await autosave.flush(); // Creates a new note that has text already.
       if (!saved.current) return setNewPlace((prev) => ({ ...prev, ...change }));
-      const { label_ids, folder_id } = await organizeNote(saved.current.id, change);
+      const { label_ids, folder_id, pinned, archived, color } = await organizeNote(saved.current.id, change);
       // Only these: typing may have moved the rest on meanwhile.
-      accept({ ...saved.current, label_ids, folder_id });
+      accept({ ...saved.current, label_ids, folder_id, pinned, archived, color });
     },
 
     async restore(revision) {

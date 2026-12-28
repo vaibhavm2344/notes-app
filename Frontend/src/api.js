@@ -54,8 +54,8 @@ async function request(path, { method = "GET", body, file, timeout = TIMEOUT_MS 
 
 const json = async (...args) => (await request(...args)).json();
 
-// `query` may hold view, label, folder, q, sort, from, to and cursor. Empty ones are
-// left out. Cards get a preview; `getNote` loads the full text.
+// See docs/API_DOCUMENTATION.md for what `query` may hold. Empty values are left
+// out. Cards get a preview; `getNote` loads the full text.
 export function getNotes(query) {
   const filled = Object.entries(query).filter(([, value]) => value);
   return json(`/api/notes?${new URLSearchParams(filled)}`, {}, "load your notes");
@@ -92,6 +92,8 @@ export const restoreNote = (id) => json(`/api/notes/${id}/restore`, { method: "P
 export const deleteForever = (id) => request(`/api/notes/${id}`, { method: "DELETE" }, "delete the note");
 
 export const emptyTrash = () => request("/api/trash", { method: "DELETE" }, "empty the trash");
+
+export const getCounts = () => json("/api/counts", {}, "count your notes");
 
 export const getLabels = async () => (await json("/api/labels", {}, "load your labels")).labels;
 

@@ -166,3 +166,16 @@ export function startOf(body) {
   }
   return cut(body);
 }
+
+// How many checklist items a body has, and how many are ticked.
+export function countTasks(body) {
+  const count = { done: 0, total: 0 };
+  (function read(node) {
+    if (node?.type === "taskItem") {
+      count.total += 1;
+      if (node.attrs?.checked) count.done += 1;
+    }
+    node?.content?.forEach(read);
+  })(body);
+  return count;
+}
