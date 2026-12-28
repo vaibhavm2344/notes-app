@@ -61,6 +61,14 @@ export async function checkAttachments(user, ids) {
   if (found !== ids.length) throw new ApiError(400, "A file in this note no longer exists. Remove it and add it again");
 }
 
+// Names to show on cards, by file ID. Photos have no name of their own there.
+export async function fileNames(user, ids) {
+  const wanted = ids.filter(Boolean);
+  if (wanted.length === 0) return new Map();
+  const files = await Attachment.find({ ...ownAttachments(user), _id: { $in: wanted } }, { name: 1, type: 1 }).lean();
+  return new Map(files.map((f) => [String(f._id), f.type.startsWith("image/") ? "Photo" : f.name]));
+}
+
 // Starts or stops the countdown after a note's files changed.
 export async function markUse(before, after) {
   const removed = before.map(String).filter((id) => !after.includes(id));

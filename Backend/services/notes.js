@@ -2,7 +2,7 @@ import { ApiError } from "../middleware/errors.js";
 import { COLORS } from "../models/colors.js";
 import Note, { CONTENT_MAX, TITLE_MAX } from "../models/Note.js";
 import { canOnNote, visibleNotes } from "../policy.js";
-import { checkAttachments, markUse, removeUnused } from "./attachments.js";
+import { checkAttachments, fileNames, markUse, removeUnused } from "./attachments.js";
 import { audit } from "./audit.js";
 import { readFolderId } from "./folders.js";
 import { readLabelIds } from "./labels.js";
@@ -28,6 +28,7 @@ const toSummary = (note) => ({
   preview_body: note.previewBody ?? (note.body ? startOf(note.body) : null),
   cover_id: note.coverId?.toString() ?? null,
   file_count: note.attachmentIds?.length ?? 0,
+  file_name: note.fileName ?? null,
   checklist: toChecklist(note.checklist ?? countTasks(note.body)),
   // Only in search results: where the word was found, if not near the start.
   ...(note.match && { match: note.match }),
@@ -43,7 +44,18 @@ const toSummary = (note) => ({
   purge_at: note.purgeAt ?? null,
 });
 
-const toResponse = (note) => ({ ...toSummary(note), content: note.content, body: note.body });
+// The same name as in the list, read from the full text.
+function fileNameIn(node, coverId) {
+  if (node?.type === "file") return node.attrs.name;
+  if (node?.type === "image" && node.attrs.id !== coverId) return "Photo";
+  for (const child of node?.content ?? []) {
+    const name = fileNameIn(child, coverId);
+    if (name) return name;
+  }
+  return null;
+}
+
+const toResponse = (note) => ({ ...toSummary(note), file_name: fileNameIn(note.body, String(note.coverId)), content: note.content, body: note.body });
 
 // Picks out only the fields a user may set. Anything else, such as userId, is
 // ignored. Takes formatted text as `body`, or plain text as `content`.
@@ -90,6 +102,9 @@ function refuseIfTrashed(note) {
   if (note.trashedAt) throw new ApiError(400, "Note is in the trash. Restore it first");
 }
 
+// The file that a card names: the first one, other than the photo it shows.
+const firstFile = (note) => (note.attachmentIds ?? []).map(String).find((id) => id !== String(note.coverId)) ?? null;
+
 export async function listNotes(user, params) {
   const { filter, size, isFirstPage, pinned, page, cursorFor } = await readListQuery(user, params);
   const [found, pinnedNotes, total] = await Promise.all([
@@ -98,8 +113,10 @@ export async function listNotes(user, params) {
     isFirstPage ? Note.countDocuments(filter) : null,
   ]);
   const shown = found.slice(0, size);
+  const listed = [...pinnedNotes, ...shown];
+  const names = await fileNames(user, listed.map(firstFile));
   return {
-    notes: [...pinnedNotes, ...shown].map(toSummary),
+    notes: listed.map((note) => toSummary({ ...note, fileName: names.get(firstFile(note)) })),
     nextCursor: found.length > size ? cursorFor(shown.at(-1)) : null,
     total,
   };

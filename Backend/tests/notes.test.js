@@ -255,6 +255,17 @@ describe("errors", () => {
     assert.deepEqual(res.json, { error: "Something went wrong" });
   });
 
+  test("a database that cannot be reached gives 503, so the app knows to try again", async (t) => {
+    t.mock.method(console, "error", () => {});
+    for (const name of ["MongoServerSelectionError", "MongoNetworkTimeoutError", "MongooseServerSelectionError", "PoolClearedOnNetworkError"]) {
+      t.mock.method(Note, "aggregate", () => {
+        throw Object.assign(new Error("secret-host"), { name });
+      });
+      const res = await api.request("GET", "/api/notes", { token: alice });
+      assert.deepEqual([res.status, res.json], [503, { error: "The database cannot be reached" }], name);
+    }
+  });
+
   test("text at the limit saves, and one character more is refused", async () => {
     // Three-byte letters make this the largest body an allowed note can need.
     const longest = { title: "क".repeat(300), content: "क".repeat(50_000) };

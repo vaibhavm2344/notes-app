@@ -142,3 +142,12 @@ describe("previews", () => {
     assert.equal(startOf(doc({ type: "image", attrs: { id: FILE, alt: "" } })), null);
   });
 });
+
+test("a code block keeps a language that is known, and drops any other", () => {
+  const languageIn = (language) => cleanBody({ type: "doc", content: [{ type: "codeBlock", attrs: { language } }] }).body.content[0].attrs;
+  assert.deepEqual(languageIn("python"), { language: "python" });
+  assert.deepEqual(languageIn("JS"), { language: "javascript" });
+  for (const odd of [null, undefined, "klingon", "constructor", "__proto__", 5, { $ne: null }, "<script>"]) {
+    assert.equal(languageIn(odd), undefined, String(odd));
+  }
+});

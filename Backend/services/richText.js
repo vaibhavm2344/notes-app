@@ -1,3 +1,4 @@
+import { languageOf } from "./languages.js";
 import { ApiError } from "../middleware/errors.js";
 
 // Formatted text arrives as a tree of nodes, never as HTML. This rebuilds the
@@ -24,7 +25,16 @@ const NODES = {
   taskList: { children: ["taskItem"], needs: true },
   taskItem: { children: BLOCKS, needs: true, first: "paragraph", attrs: ({ checked = false }) => ({ checked: oneOf(checked, [true, false]) }) },
   blockquote: { children: BLOCKS, needs: true },
-  codeBlock: { children: ["text"], noMarks: true },
+  // A language that is not known is left out, not refused: it often comes with
+  // pasted code, and only decides the colors.
+  codeBlock: {
+    children: ["text"],
+    noMarks: true,
+    attrs({ language }) {
+      const known = languageOf(language);
+      return known ? { language: known } : undefined;
+    },
+  },
   horizontalRule: { children: [] },
   // Uploaded files, named by their ID. Addresses of other sites cannot be used.
   image: { children: [], attrs: ({ id, alt }) => ({ id: fileId(id), alt: label(alt, 300) }) },

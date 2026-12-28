@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import ArrowIcon from "@mui/icons-material/ChevronRight";
 import MoreIcon from "@mui/icons-material/MoreHoriz";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
@@ -8,14 +9,19 @@ import ListItemText from "@mui/material/ListItemText";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import { NavLink } from "react-router-dom";
+import { TOUCH, TOUCH_SIZE } from "../tokens";
+
+const ARROW = 28;
 
 // One line of the sidebar: a page, a folder or a label. `menu` lists
 // [name, action] pairs, which the "…" button and a right-click open. On touch
 // screens that button is always there; elsewhere it takes the count's place
-// while the line is pointed at or in use.
-function FolderItem({ to, icon, name, fullName = name, count = 0, depth = 0, menu = [], onClick }) {
+// while the line is pointed at or in use. `fold` is { isOpen, toggle } for a
+// folder with others inside, and `hasArrow` keeps room for its arrow.
+function FolderItem({ to, icon, name, fullName = name, count = 0, depth = 0, hasArrow = false, fold, menu = [], onClick }) {
   const [anchor, setAnchor] = useState(null);
   const hasMenu = menu.length > 0;
+  const start = depth * 16;
 
   return (
     <ListItem
@@ -35,7 +41,7 @@ function FolderItem({ to, icon, name, fullName = name, count = 0, depth = 0, men
           "&:hover .item-more, &:focus-within .item-more": { opacity: 1 },
           ...(hasMenu && { "&:hover .item-count, &:focus-within .item-count": { opacity: 0 } }),
         },
-        "@media (hover: none)": hasMenu && { "& .item-count": { mr: 4 } },
+        "@media (hover: none)": hasMenu && { "& .item-count": { mr: 5 } },
       }}
     >
       <ListItemButton
@@ -45,7 +51,7 @@ function FolderItem({ to, icon, name, fullName = name, count = 0, depth = 0, men
         onClick={onClick}
         aria-label={count > 0 ? `${fullName}, ${count} ${count === 1 ? "note" : "notes"}` : fullName}
         sx={{
-          gap: 1.5, minHeight: 38, py: 0.5, pl: 1.25 + depth * 2.5, pr: 1.25, borderRadius: 1,
+          gap: 1.5, minHeight: 38, [TOUCH]: { minHeight: TOUCH_SIZE, ...(hasArrow && { pl: `${start + TOUCH_SIZE}px` }) }, py: 0.5, pl: `${start + (hasArrow ? ARROW : 10)}px`, pr: 1.25, borderRadius: 1,
           "& svg": { fontSize: 20, color: "text.secondary" },
           "&.active": { bgcolor: "ui.accent", color: "primary.main", "& svg, & .item-count": { color: "inherit" }, "& .MuiTypography-root": { fontWeight: 600 } },
         }}
@@ -57,6 +63,17 @@ function FolderItem({ to, icon, name, fullName = name, count = 0, depth = 0, men
           <Box component="span" data-count={count} className="item-count" sx={{ fontSize: "0.8125rem", color: "text.secondary", "&::after": { content: "attr(data-count)" } }} />
         )}
       </ListItemButton>
+      {fold && (
+        <IconButton
+          size="small"
+          aria-label={`Folders inside ${fullName}`}
+          aria-expanded={fold.isOpen}
+          onClick={fold.toggle}
+          sx={{ position: "absolute", left: start, width: ARROW, height: ARROW, p: 0 }}
+        >
+          <ArrowIcon sx={{ fontSize: 18, transform: fold.isOpen ? "rotate(90deg)" : "none", transition: "transform 150ms" }} />
+        </IconButton>
+      )}
       {hasMenu && (
         <>
           <IconButton
@@ -66,7 +83,7 @@ function FolderItem({ to, icon, name, fullName = name, count = 0, depth = 0, men
             aria-haspopup="menu"
             aria-expanded={Boolean(anchor)}
             onClick={(event) => setAnchor(event.currentTarget)}
-            sx={{ position: "absolute", right: 4, width: 30, height: 30 }}
+            sx={{ position: "absolute", right: { xs: 0, md: 4 }, width: 30, height: 30 }}
           >
             <MoreIcon fontSize="small" />
           </IconButton>

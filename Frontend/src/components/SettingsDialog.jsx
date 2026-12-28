@@ -12,8 +12,9 @@ import { SORTS } from "../notesView";
 
 const THEMES = { system: "Same as this device", light: "Light", dark: "Dark" };
 const LAYOUTS = { grid: "Grid", list: "List" };
+const DENSITIES = { comfortable: "Comfortable", compact: "Compact, to see more notes" };
 
-function SettingsDialog({ open, sort, onSortChange, layout, onLayoutChange, recent, onClose }) {
+function SettingsDialog({ open, sort, onSortChange, layout, onLayoutChange, density, onDensityChange, recent, onClose }) {
   const { mode, setMode } = useColorScheme();
   const choice = (label, value, options, onChange) => (
     <TextField select label={label} value={value} onChange={(event) => onChange(event.target.value)}>
@@ -27,6 +28,7 @@ function SettingsDialog({ open, sort, onSortChange, layout, onLayoutChange, rece
         {choice("Theme", mode ?? "system", THEMES, setMode)}
         {choice("Order of notes", sort, SORTS, onSortChange)}
         {choice("Layout", layout, LAYOUTS, onLayoutChange)}
+        {choice("Size of notes", density, DENSITIES, onDensityChange)}
         <Typography variant="body2" color="text.secondary">These settings are kept in this browser.</Typography>
         <Button variant="outlined" disabled={recent.items.length === 0} onClick={recent.clear}>
           {recent.items.length === 0 ? "No recent searches" : "Clear recent searches"}

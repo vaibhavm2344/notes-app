@@ -4,13 +4,14 @@ import { measure } from "../editor/content";
 const VIEW = (n) => (n.trashed_at ? "trash" : n.archived ? "archive" : "active");
 
 export const makeNote = (id, title, content = "", extra = {}) => ({
-  id, title, content, body: null, preview_body: null, cover_id: null, file_count: 0, checklist: null, preview: content, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", revision: 0,
+  id, title, content, body: null, preview_body: null, cover_id: null, file_count: 0, file_name: null, checklist: null, preview: content, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", revision: 0,
   pinned: false, color: "none", label_ids: [], folder_id: null, archived: false, trashed_at: null, purge_at: null, ...extra,
 });
 
 // Stands in for the API and answers like it does. `failNext` makes the next
 // matching request fail, with a status code, a body, "offline", or "lost answer"
-// (the change is made, but the reply never arrives).
+// (the change is made, but the reply never arrives). "hang" gives no answer at
+// all until the request is given up.
 export function startFakeServer({ notes = [], labels = [], folders = [], versions = [], pageSize = 100 } = {}) {
   const db = { notes: structuredClone(notes), labels: structuredClone(labels), folders: structuredClone(folders), versions };
   const calls = [];
@@ -117,12 +118,15 @@ export function startFakeServer({ notes = [], labels = [], folders = [], version
     return reply("OK");
   }
 
-  vi.stubGlobal("fetch", async (path, { method = "GET", body } = {}) => {
+  vi.stubGlobal("fetch", async (path, { method = "GET", body, signal } = {}) => {
     const sent = body && JSON.parse(body);
     calls.push({ method, path, body: sent });
     const index = failures.findIndex((f) => f.method === method && path.startsWith(f.path));
     if (index >= 0) {
       const [{ result }] = failures.splice(index, 1);
+      if (result === "hang") {
+        return new Promise((resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+      }
       if (result === "lost answer") handle(method, new URL(path, "http://test"), sent);
       if (result === "offline" || result === "lost answer") throw new TypeError("Failed to fetch");
       return typeof result === "number" ? new Response("stack trace", { status: result }) : reply(result.body, result.status);

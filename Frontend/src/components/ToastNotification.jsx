@@ -2,6 +2,7 @@ import React from "react";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Snackbar from "@mui/material/Snackbar";
+import { aboveHomeBar } from "../tokens";
 
 // `toast` is { open, severity, message, undo }. With `undo` there is more time.
 function ToastNotification({ toast, onClose }) {
@@ -13,7 +14,7 @@ function ToastNotification({ toast, onClose }) {
       autoHideDuration={severity === "error" || undo ? 8000 : 3500}
       onClose={(event, reason) => reason !== "clickaway" && onClose()}
       // Above the button for a new note, and the editor's tools, on phones.
-      sx={{ bottom: { xs: 92, sm: 24 } }}
+      sx={{ bottom: { xs: aboveHomeBar(92), sm: aboveHomeBar(24) } }}
     >
       <Alert
         severity={severity}

@@ -23,9 +23,10 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { visuallyHidden } from "../visuallyHidden";
 import { useNoteDraft } from "../hooks/useNoteDraft";
+import { useOnline } from "../hooks/useOnline";
 import { countText, formatDate, formatSaved, wasEdited } from "../notesView";
 import { placeBelow } from "../placeBelow";
-import { SIZES } from "../tokens";
+import { aboveHomeBar, besideEdge, SIZES } from "../tokens";
 import ColorMenu from "./ColorMenu";
 import ConfirmDialog from "./ConfirmDialog";
 import FolderMenu from "./FolderMenu";
@@ -40,17 +41,24 @@ const STATUS_TEXT = {
   unsaved: "Not saved yet",
   saving: "Saving…",
   retrying: "Not saved. Trying again soon",
+  offline: "Offline. Kept on this device",
+  offlineOnly: "Offline. Not saved yet",
   failed: "Not saved",
   stopped: "Not saved",
 };
 
-function SaveProblem({ draft }) {
-  const { status, problem } = draft;
+function SaveProblem({ draft, isOffline, onRescue }) {
+  const { status, problem, current } = draft;
   let severity = "error";
   let message = problem || status.error?.message;
   let choices = null;
 
-  if (!problem && status.error?.latest) {
+  if (!problem && isOffline) {
+    severity = "info";
+    message = draft.isKept
+      ? "You are offline. Your text is kept on this device, and is saved as soon as you are connected again."
+      : "You are offline. Keep this page open: your text is saved as soon as you are connected again.";
+  } else if (!problem && status.error?.latest) {
     severity = "warning";
     message = `${message} Your changes are not saved yet.`;
     choices = [
@@ -58,7 +66,8 @@ function SaveProblem({ draft }) {
       ["Use the other version", draft.takeOther],
     ];
   } else if (!problem && status.error?.isMissing) {
-    message = "This note no longer exists. Copy any text you need before closing.";
+    message = "This note no longer exists. Your text is still here.";
+    choices = [["Save it as a new note", () => onRescue(current)]];
   } else if (!problem && ["retrying", "failed"].includes(status.state)) {
     choices = [["Save now", draft.flush]];
   }
@@ -83,10 +92,14 @@ function SaveProblem({ draft }) {
 // Where the note is and what is on it. A change of these is a move.
 const placeOf = (note) => JSON.stringify([note.folder_id, note.label_ids, note.pinned, note.archived]);
 
+const LEAVE_AFTER_MS = 3000; // Closing a note never takes longer than this.
+
+const within = (ms, work) => Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms, false))]);
+
 // Holds the page back while there is text to save: with the browser's Back
-// button, a link, or this page's own buttons. It saves first, and asks only if
-// that is not possible.
-function useLeaving({ needsSave, isOwnAddress, saveAll }) {
+// button, a link, or this page's own buttons. `settle` saves the text, or leaves
+// it on this device. Only if neither is possible does the person have to choose.
+function useLeaving({ needsSave, isOwnAddress, settle }) {
   const mayLeave = useRef(false);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -94,15 +107,15 @@ function useLeaving({ needsSave, isOwnAddress, saveAll }) {
   );
   const [isAsking, setAsking] = useState(false);
   const isBlocked = blocker.state === "blocked";
-  const latest = useRef({ blocker, saveAll });
+  const latest = useRef({ blocker, settle });
   useEffect(() => {
-    latest.current = { blocker, saveAll };
+    latest.current = { blocker, settle };
   });
 
   useEffect(() => {
     if (!isBlocked) return;
-    latest.current.saveAll().then((isSaved) => {
-      if (isSaved) latest.current.blocker.proceed?.();
+    latest.current.settle().then((isSafe) => {
+      if (isSafe) latest.current.blocker.proceed?.();
       else setAsking(true);
     });
   }, [isBlocked]);
@@ -123,10 +136,11 @@ function useLeaving({ needsSave, isOwnAddress, saveAll }) {
 
 // The page for one note: to read it, edit it, or start one when `noteId` is
 // null. App gives it a new `key` for each note, so it always starts fresh.
-function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreated, onSaved, onClose, onTrash, onRestore, onNotify }) {
+function NoteEditor({ noteId, userId, start = NOTHING, isPhone, labels, folders, onCreated, onSaved, onClose, onTrash, onRestore, onRescue, onKept, onNotify }) {
   const lastPlace = useRef(null);
   const draft = useNoteDraft({
     noteId,
+    userId,
     start,
     onSaved(next) {
       const place = placeOf(next);
@@ -139,6 +153,7 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
   const { load, note, status } = draft;
   const [panel, setPanel] = useState({ name: null, key: 0 }); // color | labels | folder | history | more
   const [isBusy, setBusy] = useState(false);
+  const [isNoticeClosed, setNoticeClosed] = useState(false);
   const uploads = useRef(new Set());
   const page = useRef(null);
   const text = useRef(null);
@@ -147,6 +162,9 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
   const noteLabels = labels.labels.filter((label) => draft.labelIds.includes(label.id));
   const folder = folders.folders.find((f) => f.id === draft.folderId);
   const isBlankNew = !note && draft.isBlank;
+  const isOnline = useOnline();
+  // Knows it at once from the device, or from a save that did not get through.
+  const isOffline = status.state !== "saved" && status.state !== "stopped" && (!isOnline || Boolean(status.error?.isOffline));
 
   // Remembers where a note that is opened is, so a later change is noticed.
   useEffect(() => {
@@ -158,15 +176,20 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
     work.finally(() => uploads.current.delete(work));
   }
 
-  async function saveAll() {
+  // Resolves to true once closing the page loses nothing.
+  async function settle() {
     await Promise.allSettled(uploads.current);
-    return draft.flush();
+    if (navigator.onLine && (await within(LEAVE_AFTER_MS, draft.flush()))) return true;
+    if (!draft.isDirty()) return true;
+    const isKept = draft.keepForLater();
+    if (isKept) onKept(draft.draftId());
+    return isKept;
   }
 
   const { isLeaving, isAsking, stay, leave, allow } = useLeaving({
     needsSave: () => isReady && (uploads.current.size > 0 || (draft.isDirty() && !isBlankNew)),
     isOwnAddress: (path) => path === `/note/${draft.savedId()}`,
-    saveAll,
+    settle,
   });
 
   // A new note gets its own address once it exists, unless it is closing.
@@ -196,9 +219,21 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
     onClose();
   }
 
+  // Moves the text to a new note, for when this one is gone.
+  function rescue({ title: oldTitle, body }) {
+    draft.forget();
+    allow();
+    onRescue({ title: oldTitle, body, labelIds: draft.labelIds, folderId: draft.folderId });
+  }
+
+  function closeUnsaved() {
+    draft.forget();
+    leave();
+  }
+
   async function moveToTrash() {
     setBusy(true);
-    await saveAll(); // So that restoring brings back the newest text.
+    await settle(); // So that restoring brings back the newest text.
     allow();
     onClose();
     onTrash(note);
@@ -247,7 +282,7 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
   const closePanel = () => setPanel((prev) => ({ ...prev, name: null }));
   const at = (name) => (panel.name === name ? panel.at : null);
 
-  let saveText = STATUS_TEXT[status.state] ?? "";
+  let saveText = STATUS_TEXT[isOffline ? (draft.isKept ? "offline" : "offlineOnly") : status.state] ?? "";
   if (note && status.state === "saved") saveText = formatSaved(note.updated_at);
   if (note && draft.isBlank && status.state !== "saved") saveText = "Not saved: a note needs some text";
   if (isTrashed) saveText = "In the trash";
@@ -280,7 +315,12 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
 
   const heading = (
     <Box sx={{ pt: { xs: 2.5, sm: 5 } }}>
-      {!isTrashed && <Box sx={{ mt: -2, mb: 2, "&:empty": { m: 0 } }}><SaveProblem draft={draft} /></Box>}
+      {!isTrashed && <Box sx={{ mt: -2, mb: 2, "&:empty": { m: 0 } }}><SaveProblem draft={draft} isOffline={isOffline} onRescue={rescue} /></Box>}
+      {draft.current.isRecovered && !isNoticeClosed && (
+        <Alert severity="info" onClose={() => setNoticeClosed(true)} sx={{ mb: 2, borderRadius: 1.5 }}>
+          This page was closed before your last text was saved. It is back.
+        </Alert>
+      )}
       <InputBase
         fullWidth
         multiline
@@ -304,7 +344,7 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
           aria-label={folder ? `Folder: ${folder.fullName}` : "Add to a folder"}
           disabled={isTrashed}
           onClick={show("folder")}
-          sx={{ minHeight: { xs: 40, sm: 34 }, maxWidth: "100%" }}
+          sx={{ maxWidth: "100%" }}
         >
           <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folder?.fullName ?? "Add to a folder"}</Box>
         </Button>
@@ -318,7 +358,7 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
           </Box>
         )}
         {!isTrashed && (
-          <Button size="small" aria-haspopup="dialog" onClick={show("labels")} sx={{ minHeight: { xs: 40, sm: 34 } }}>
+          <Button size="small" aria-haspopup="dialog" onClick={show("labels")}>
             {noteLabels.length > 0 ? "Edit labels" : "Add label"}
           </Button>
         )}
@@ -337,7 +377,7 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
         component="header"
         sx={{
           position: "sticky", top: 0, zIndex: "appBar", display: "flex", alignItems: "center", gap: { xs: 0, sm: 0.5 },
-          height: { xs: 60, sm: SIZES.header }, px: { xs: 1, sm: 2, md: `${SIZES.page}px` }, bgcolor: "background.paper", borderBottom: 1, borderColor: "divider",
+          height: { xs: 60, sm: SIZES.header }, pl: { xs: besideEdge("left", 8), sm: besideEdge("left", 16), md: besideEdge("left", SIZES.page) }, pr: { xs: besideEdge("right", 8), sm: besideEdge("right", 16), md: besideEdge("right", SIZES.page) }, bgcolor: "background.paper", borderBottom: 1, borderColor: "divider",
         }}
       >
         <Tooltip title="Back to the list">
@@ -376,10 +416,15 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
         {load.state === "error" && (
           <Alert
             severity="error"
-            action={<Button color="inherit" size="small" onClick={draft.reopen}>Try again</Button>}
+            action={
+              load.kept
+                ? <Button color="inherit" size="small" onClick={() => rescue(load.kept)}>Save it as a new note</Button>
+                : <Button color="inherit" size="small" onClick={draft.reopen}>Try again</Button>
+            }
             sx={{ m: 3, borderRadius: 1.5 }}
           >
             {load.error}
+            {load.kept && " This device still has text you wrote in it."}
           </Alert>
         )}
         {isReady && (
@@ -403,7 +448,7 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
           sx={{
             display: "flex", flexWrap: "wrap", justifyContent: "space-between", columnGap: 3, px: { xs: 2.5, md: `${SIZES.page}px` }, py: 1.5,
             // Room for the tools at the bottom of a phone.
-            mb: isPhone && !isTrashed ? 7 : 0, borderTop: 1, borderColor: "divider", fontSize: "0.8125rem", color: "text.secondary",
+            mb: isPhone && !isTrashed ? aboveHomeBar(57) : 0, borderTop: 1, borderColor: "divider", fontSize: "0.8125rem", color: "text.secondary",
           }}
         >
           <span>
@@ -453,11 +498,11 @@ function NoteEditor({ noteId, start = NOTHING, isPhone, labels, folders, onCreat
       <ConfirmDialog
         open={isAsking}
         title="Close without saving?"
-        text="Your last changes to this note have not been saved."
+        text="Your last changes to this note have not been saved, and will be lost."
         cancelLabel="Keep editing"
         confirmLabel="Close without saving"
         onCancel={stay}
-        onConfirm={leave}
+        onConfirm={closeUnsaved}
       />
     </Box>
   );

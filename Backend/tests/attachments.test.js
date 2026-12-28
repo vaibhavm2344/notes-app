@@ -193,6 +193,15 @@ describe("files in notes", () => {
     assert.deepEqual(await count(), [0, 0]);
   });
 
+  test("a list names the first file of each note, other than the photo it shows", async () => {
+    const [photo, second, pdf] = [(await upload(alice, PNG)).json, (await upload(alice, PNG)).json, (await upload(alice, PDF, "bill.pdf")).json];
+    const file = { type: "file", attrs: { id: pdf.id, name: pdf.name, size: pdf.size } };
+    const made = [await save(alice, bodyWith(image(photo.id))), await save(alice, bodyWith(image(photo.id), image(second.id))), await save(alice, bodyWith(image(photo.id), file))];
+    const listed = (await api.request("GET", "/api/notes?sort=oldest", { token: alice })).json.notes;
+    assert.deepEqual(listed.map((n) => [n.file_name, n.file_count]), [[null, 1], ["Photo", 2], ["bill.pdf", 2]]);
+    assert.deepEqual(made.map((m) => m.json.file_name), [null, "Photo", "bill.pdf"]);
+  });
+
   test("emptying the trash removes its files at once", async () => {
     const [keep, drop] = [(await upload(alice, PNG)).json, (await upload(alice, PNG)).json];
     await save(alice, bodyWith(image(keep.id)));

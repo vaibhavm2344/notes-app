@@ -33,6 +33,7 @@ A note looks like this:
   "label_ids": [],
   "folder_id": null,
   "file_count": 0,
+  "file_name": null,
   "checklist": { "done": 1, "total": 3 },
   "archived": false,
   "trashed_at": null,
@@ -42,8 +43,9 @@ A note looks like this:
 
 - **Limits:** title 300 characters, content 50,000. At least one must contain text. Other fields in the body are ignored.
 - **Text:** `body` is formatted text as a tree of nodes, the format Tiptap uses. HTML is never accepted. The server rebuilds the tree from the allowed list in `services/richText.js` and answers 400 to anything else. `content` is the same text without formatting, made by the server. Plain text can be sent as `content` instead of `body`.
-- **Lists** leave out `body` and `content`. They give `preview` (up to 600 characters of plain text), `preview_body` (the first lines with formatting) and `cover_id` (the first photo). `checklist` is `null` without checklist items. With `q`, a note whose match is far from its start also has `match`, the text around it.
+- **Lists** leave out `body` and `content`. They give `preview` (up to 600 characters of plain text), `preview_body` (the first lines with formatting) and `cover_id` (the first photo). `file_name` names the first file other than that photo. `checklist` is `null` without checklist items. With `q`, a note whose match is far from its start also has `match`, the text around it.
 - **Photos and files** in `body` are `image` nodes with `id` and `alt`, and `file` nodes with `id`, `name` and `size`. The ID must be one of your own uploads. Addresses of other sites cannot be used.
+- **Code blocks** may have a `language` from the list in `services/languages.js`. Any other is left out.
 - **Sending twice:** a new note may carry a `clientKey`, a random UUID. If the same key is sent again, the first note comes back with `repeated: true` and no second one is made.
 - **Editing:** send the `revision` you loaded. If the note has changed since, you get 409 with the current version as `note`, and nothing is overwritten.
 
@@ -56,7 +58,7 @@ A note looks like this:
 | Parameter | Meaning |
 |---|---|
 | `view` | `active` (default), `archive`, `all` (both of these) or `trash` |
-| `q` | Words to find, up to 10. Each must appear in the title, the text or a label's name |
+| `q` | Words to find, up to 10. Each must appear in the title, the text, a label's name, or the name of the note's folder or one above it |
 | `label` | Only notes with this label ID, or with all of several, separated by commas |
 | `pinned` | `true` for pinned notes only |
 | `has` | What a note must contain: `checklist`, `photo`, `code`, `file`. Separate several with commas |
@@ -136,6 +138,7 @@ Every error is `{ "error": "message" }`, with no internal details.
 | 409 | The note changed after you loaded it, or the label or folder name is taken |
 | 413 | The request is larger than 2 MB |
 | 429 | Too many requests |
+| 503 | The server cannot reach the database. Try again later |
 
 ## Rate limits, per minute
 

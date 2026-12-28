@@ -17,9 +17,10 @@ import IconButton from "@mui/material/IconButton";
 import List from "@mui/material/List";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { insideOf } from "../folders";
-import { usePreference } from "../preferences";
-import { SIZES } from "../tokens";
+import { useMatch } from "react-router-dom";
+import { insideOf, unfolded } from "../folders";
+import { usePreference, useStoredSet } from "../preferences";
+import { besideEdge, SIZES, TOUCH, TOUCH_SIZE } from "../tokens";
 import AccountMenu from "./AccountMenu";
 import Brand from "./Brand";
 import FolderItem from "./FolderItem";
@@ -38,7 +39,7 @@ function Section({ title, kind, status, isEmpty, onRetry, onAdd, children }) {
           <ButtonBase
             aria-expanded={isOpen}
             onClick={() => setShown(isOpen ? "closed" : "open")}
-            sx={{ gap: 0.5, pl: 1.25, pr: 1, py: 0.75, borderRadius: 1, font: "inherit", fontSize: "0.8125rem", fontWeight: 600, color: "text.secondary" }}
+            sx={{ gap: 0.5, pl: 1.25, pr: 1, py: 0.75, [TOUCH]: { minHeight: TOUCH_SIZE }, borderRadius: 1, font: "inherit", fontSize: "0.8125rem", fontWeight: 600, color: "text.secondary" }}
           >
             {title}
             <ExpandIcon sx={{ fontSize: 18, transform: isOpen ? "none" : "rotate(-90deg)", transition: "transform 150ms" }} />
@@ -67,7 +68,11 @@ function Section({ title, kind, status, isEmpty, onRetry, onAdd, children }) {
 }
 
 // `edit` opens the dialogs for folders and labels: edit(kind, item, extra).
-function Navigation({ labels, folders, counts, edit, onNavigate, onTemplates, onSettings, onHelp }) {
+function Navigation({ userId, labels, folders, counts, edit, onNavigate, onTemplates, onSettings, onHelp }) {
+  const [folded, toggleFolded] = useStoredSet("notes.sidebar.folded");
+  const currentId = useMatch("/folder/:id")?.params.id;
+  const tree = unfolded(folders.folders, folded, currentId);
+  const hasTree = tree.some((f) => f.hasInside); // Otherwise no room for arrows is needed.
   const inFolder = (folder) => {
     let sum = 0;
     for (const id of insideOf(folders.folders, folder.id)) sum += counts?.folders?.[id] ?? 0;
@@ -87,7 +92,7 @@ function Navigation({ labels, folders, counts, edit, onNavigate, onTemplates, on
         </List>
 
         <Section title="Folders" kind="folder" status={folders.status} isEmpty={folders.folders.length === 0} onRetry={folders.reload} onAdd={() => edit("folder")}>
-          {folders.folders.map((folder) => (
+          {tree.map((folder) => (
             <FolderItem
               key={folder.id}
               to={`/folder/${folder.id}`}
@@ -95,6 +100,8 @@ function Navigation({ labels, folders, counts, edit, onNavigate, onTemplates, on
               name={folder.name}
               fullName={folder.fullName}
               depth={folder.depth}
+              hasArrow={hasTree}
+              fold={folder.hasInside ? { isOpen: folder.isOpen, toggle: () => toggleFolded(folder.id) } : null}
               count={inFolder(folder)}
               onClick={onNavigate}
               menu={[
@@ -131,11 +138,11 @@ function Navigation({ labels, folders, counts, edit, onNavigate, onTemplates, on
       </Box>
       <Box
         sx={{
-          position: "sticky", bottom: 0, display: "flex", alignItems: "center", gap: 0.25, py: 1,
+          position: "sticky", bottom: 0, display: "flex", alignItems: "center", gap: 0.25, pt: 1, pb: besideEdge("bottom", 8),
           borderTop: 1, borderColor: "divider", bgcolor: "background.paper",
         }}
       >
-        <AccountMenu />
+        <AccountMenu userId={userId} />
         <Tooltip title="Settings">
           <IconButton size="small" aria-label="Settings" aria-haspopup="dialog" onClick={onSettings} sx={{ width: 36, height: 36 }}><SettingsIcon fontSize="small" /></IconButton>
         </Tooltip>
@@ -160,7 +167,7 @@ function AppSidebar({ isOpen, onClose, edit, onTemplates, onSettings, onHelp, ..
         aria-label="Sidebar"
         sx={{
           display: { xs: "none", md: "block" }, flex: `0 0 ${SIZES.sidebar}px`, minWidth: 0, position: "sticky", top: 0, alignSelf: "flex-start",
-          height: "100vh", overflowY: "auto", borderRight: 1, borderColor: "divider", bgcolor: "background.paper",
+          height: "100dvh", overflowY: "auto", borderRight: 1, borderColor: "divider", bgcolor: "background.paper",
         }}
       >
         <Navigation {...lists} edit={edit} onSettings={onSettings} onHelp={onHelp} />

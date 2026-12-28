@@ -11,7 +11,7 @@ Last updated: 29 December 2026. Issue IDs refer to the Phase 0 audit.
 | 0. Audit | Approved |
 | 1. Stabilize | Done, checked by the owner with real notes |
 | 2. Backend foundation | Done, checked by the owner and pushed to `main` |
-| 3. Interface redesign | Done. Second redesign, from the owner's brief, on `ui-redesign`: see UI_UX_AUDIT.md |
+| 3. Interface redesign | Done and on `main`: see UI_UX_AUDIT.md. Seven further stages on `polish`: see CURRENT_UI_UX_AUDIT.md |
 | 4. Core note features | Done and on `main` |
 | 5. Productivity | Attachments done and on `main`. Folders, templates and history on `main`. The rest not started |
 | 6. Sharing and admin | Not started |
@@ -112,12 +112,15 @@ Known limits: history starts with the first edit after this update, and changes 
 
 | Check | Result |
 |---|---|
-| Backend tests, on real MongoDB 9 | 172 of 172 pass |
-| Frontend component tests | 132 of 132 pass |
+| Backend tests, on real MongoDB 9 | 191 of 191 pass |
+| Frontend component tests | 164 of 164 pass |
 | Lint and production build | Pass |
 | Browser run of the editor, autosave, two devices and search | 25 of 25 checks pass |
 | Browser run of photos, files, card formatting and labels | 15 of 15 checks pass |
 | Browser run of the redesign: organizing, folders, filters, note addresses, history, phone | 43 of 43 checks pass |
+| Browser run of lost and offline text | 9 of 9 checks pass |
+| Browser run with a frozen database | 12 of 12 checks pass |
+| Browser run of the folder tree, compact notes, colored code and touch, at nine sizes | 13 of 13 checks pass |
 | Accessibility scan (axe, WCAG 2.2 AA), light and dark | No WCAG failures |
 
 These ran with test sign-in tokens and a throwaway database. **Not yet tested:** folders, templates and history with the live account, and the Clerk webhook.

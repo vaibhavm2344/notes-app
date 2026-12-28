@@ -91,6 +91,10 @@ An hourly job in the server deletes unused files.
 
 This needs no extra service or account, and files are private from the start. The cost is space: files count towards the size of the database plan and its backups. If that gets tight, move the bytes to a storage service such as Amazon S3 or Cloudflare R2. Only `services/attachments.js` reads and writes them, so nothing else would change.
 
+## Code languages
+
+A code block in `body` may have a `language`. Older notes have none, and nothing needs converting. **Rollback:** older code drops the language when the note is next saved, and keeps the text.
+
 ## Interface redesign migration
 
 Nothing needs converting. Notes get `checklist` when they are next edited. Starting the server adds the index on `updatedAt`. **Rollback:** older code ignores both.

@@ -1,3 +1,5 @@
+import { languageOf } from "./languages";
+
 // Helpers for formatted text that do not need the editor itself, so the rest
 // of the app can use them without loading it.
 
@@ -57,6 +59,7 @@ export function measure(body) {
 }
 
 const ATTRS = {
+  codeBlock: ({ language }) => languageOf(language),
   heading: ({ level }) => level,
   orderedList: ({ start }) => start ?? 1,
   taskItem: ({ checked }) => Boolean(checked),
@@ -72,3 +75,6 @@ function essence(node) {
 // Whether two bodies say the same thing. The server drops settings it does not
 // need, so a saved body is never identical to the one that was sent.
 export const isSameBody = (a, b) => JSON.stringify(essence(a)) === JSON.stringify(essence(b));
+
+// The same for a whole note as the server sends it.
+export const isSameNote = (note, text) => note.title === text.title && note.body !== null && isSameBody(note.body, text.body);

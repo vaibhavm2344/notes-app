@@ -5,6 +5,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import AppRoutes from "../components/AppRoutes";
+import { keepDraft, listDrafts, newNoteId } from "../drafts";
 import theme from "../theme";
 import { bodyFromText, measure } from "../editor/content";
 import { makeNote, startFakeServer } from "./fakeServer";
@@ -293,26 +294,108 @@ test("a new note left empty is not created", async () => {
 test("if saving fails, says so, keeps the text and lets you save again", async () => {
   const { server, user, content } = await openNote({ before: (s) => s.failNext("PUT", "/api/notes", "offline") });
   await user.type(content, "!");
-  expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("Check your connection");
-  expect(status()).toBe("Not saved. Trying again soon");
-  await user.click(button("Save now"));
+  expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("You are offline. Your text is kept on this device");
+  expect(status()).toBe("Offline. Kept on this device");
+  act(() => void window.dispatchEvent(new Event("online")));
   await waitFor(() => expect(status()).toMatch(/^Saved /));
   expect(content).toHaveValue("Buy milk!");
   expect(server.db.notes[0].preview).toBe("Buy milk!");
 });
 
-test("closing while saving fails asks first", async () => {
+// What the browser says about the connection. Restored after each test.
+function setOnline(isOnline) {
+  Object.defineProperty(navigator, "onLine", { configurable: true, value: isOnline });
+  act(() => void window.dispatchEvent(new Event(isOnline ? "online" : "offline")));
+}
+afterEach(() => delete navigator.onLine);
+
+test("closing offline is instant, and the note is saved by itself later", async () => {
   const { server, user, content } = await openNote();
-  server.failNext("PUT", "/api/notes", 500);
-  server.failNext("PUT", "/api/notes", 500);
+  setOnline(false);
+  await user.type(content, "!");
+  expect(status()).toBe("Offline. Kept on this device");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(await screen.findByText(/You are offline. “First” is kept on this device/)).toBeInTheDocument();
+  expect(server.writes()).toEqual([]);
+  setOnline(true);
+  await waitFor(() => expect(server.db.notes[0].preview).toBe("Buy milk!"));
+  await waitFor(() => expect(screen.queryByText(/“First”/)).not.toBeInTheDocument());
+  expect(screen.getByText("Buy milk!")).toBeInTheDocument();
+});
+
+test("a new note written offline is made once the connection returns", async () => {
+  const { server, user } = open();
+  await user.click(await findButton("New note"));
+  setOnline(false);
+  await user.type(await screen.findByLabelText("Note"), "Idea");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(await screen.findByText(/“Idea” is kept on this device/)).toBeInTheDocument();
+  setOnline(true);
+  await waitFor(() => expect(server.db.notes.map((n) => n.preview)).toEqual(["Idea"]));
+  expect(await findButton("Untitled")).toBeInTheDocument();
+});
+
+test("a server that does not answer never holds the page for long", async () => {
+  const { server, user, content } = await openNote();
+  server.failNext("PUT", "/api/notes", "hang");
+  await user.type(content, "!");
+  await user.click(button("Done"));
+  expect(await findButton("Saving…")).toBeDisabled();
+  await waitFor(() => expect(screen.queryByLabelText("Title")).not.toBeInTheDocument(), { timeout: 4500 });
+  await waitFor(() => expect(server.db.notes[0].preview).toBe("Buy milk!"));
+  await waitFor(() => expect(listDrafts("user_1")).toEqual([]));
+}, 10_000);
+
+test("going offline ends a request that is on its way", async () => {
+  const { server, user, content } = await openNote();
+  server.failNext("PUT", "/api/notes", "hang");
+  await user.type(content, "!");
+  await waitFor(() => expect(status()).toBe("Saving…"), { timeout: 3000 });
+  setOnline(false);
+  await waitFor(() => expect(status()).toBe("Offline. Kept on this device"));
+  await user.click(button("Done"));
+  await editorGone();
+});
+
+test("a note saved later never overwrites a change from elsewhere", async () => {
+  const { server, user, content } = await openNote();
+  setOnline(false);
+  await user.type(content, "!");
+  await user.click(button("Done"));
+  await editorGone();
+  Object.assign(server.db.notes[0], { title: "Changed elsewhere", body: bodyFromText("Theirs"), preview: "Theirs", revision: 5 });
+  setOnline(true);
+  expect(await screen.findByText(/“First” could not be saved by itself/)).toBeInTheDocument();
+  expect(server.db.notes[0].preview).toBe("Theirs");
+  await user.click(button("Open"));
+  expect(await screen.findByRole("button", { name: "Save my version" }, { timeout: 3000 })).toBeInTheDocument();
+  expect(screen.getByLabelText("Note")).toHaveValue("Buy milk!");
+});
+
+test("a list or note that could not load comes back with the connection", async () => {
+  Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+  open({ notes: [first] }, { path: "/note/1" });
+  expect(await screen.findByText(/Could not open the note. Check your connection/)).toBeInTheDocument();
+  setOnline(true);
+  expect(await screen.findByLabelText("Title")).toHaveValue("First");
+});
+
+test("closing asks first if the text can never be saved as it is", async () => {
+  const { server, user, content } = await openNote();
+  server.failNext("PUT", "/api/notes", { status: 400, body: { error: "No" } });
   await user.type(content, "!");
   await user.click(button("Done"));
   await user.click(await findButton("Keep editing"));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   expect(content).toHaveValue("Buy milk!");
+  server.failNext("PUT", "/api/notes", { status: 400, body: { error: "No" } });
   await user.click(button("Done"));
   await user.click(await findButton("Close without saving"));
   await editorGone();
+  expect(listDrafts("user_1")).toEqual([]);
 });
 
 test("if the answer to a save is lost, the retry does not look like a conflict", async () => {
@@ -639,6 +722,31 @@ test("folders are listed as a tree, and a folder page starts notes inside it", a
   expect(server.db.notes.at(-1).folder_id).toBe("m");
 });
 
+test("a folder with others inside can be folded, and stays so", async () => {
+  const { user } = open({ folders: [college, maths] });
+  await screen.findByRole("link", { name: "College / Maths" });
+  const arrow = button("Folders inside College");
+  expect(arrow).toHaveAttribute("aria-expanded", "true");
+  await user.click(arrow);
+  expect(screen.queryByRole("link", { name: "College / Maths" })).not.toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem("notes.sidebar.folded"))).toEqual(["c"]);
+  await user.click(arrow);
+  expect(screen.getByRole("link", { name: "College / Maths" })).toBeInTheDocument();
+});
+
+test("a card names its first file, and compact notes are remembered", async () => {
+  const { user } = open({ notes: [{ ...first, file_count: 3, file_name: "bill.pdf", cover_id: "p1" }] });
+  expect(await screen.findByText("bill.pdf")).toBeInTheDocument();
+  expect(screen.getByText("and 1 more")).toBeInTheDocument();
+  await user.click(button("List"));
+  expect(screen.getByRole("img", { name: "Photo in this note" })).toBeInTheDocument();
+  await user.click(button("Settings"));
+  await user.click(await screen.findByRole("combobox", { name: "Size of notes" }));
+  await user.click(await screen.findByRole("option", { name: /^Compact/ }));
+  await user.click(button("Done"));
+  expect(localStorage.getItem("notes.density")).toBe("compact");
+});
+
 test("a list in the sidebar can be folded away, and stays so", async () => {
   const { user } = open({ folders: [college] });
   await screen.findByRole("link", { name: "College" });
@@ -723,6 +831,96 @@ test("explains when there are no earlier versions", async () => {
   expect(screen.queryByRole("button", { name: "Restore this version" })).not.toBeInTheDocument();
 });
 
+// ---------- Text that was not saved ----------
+
+const kept = (text, extra) => ({ title: "First", body: bodyFromText(text), ...extra });
+
+test("a server error is not called offline, and can be tried again", async () => {
+  const { user, content } = await openNote({ before: (s) => s.failNext("PUT", "/api/notes", 500) });
+  await user.type(content, "!");
+  expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("Could not save your changes");
+  expect(status()).toBe("Not saved. Trying again soon");
+  await user.click(button("Save now"));
+  await waitFor(() => expect(status()).toMatch(/^Saved /));
+});
+
+test("what is typed is kept in the browser until it is saved", async () => {
+  const { user, content } = await openNote();
+  await user.type(content, "!");
+  await waitFor(() => expect(listDrafts("user_1")).toHaveLength(1));
+  expect(listDrafts("user_1")[0]).toMatchObject({ id: "1", revision: 0, body: bodyFromText("Buy milk!") });
+  await waitFor(() => expect(status()).toMatch(/^Saved /), { timeout: 3000 });
+  expect(listDrafts("user_1")).toEqual([]);
+});
+
+test("after a crash, a note opens with the lost text and saves it", async () => {
+  keepDraft("user_1", "1", kept("Buy milk and tea", { revision: 0 }));
+  const { server } = open({ notes: [first] }, { path: "/note/1" });
+  expect(await screen.findByLabelText("Note")).toHaveValue("Buy milk and tea");
+  expect(screen.getByText(/It is back/)).toBeInTheDocument();
+  await waitFor(() => expect(server.db.notes[0].preview).toBe("Buy milk and tea"), { timeout: 3000 });
+  await waitFor(() => expect(listDrafts("user_1")).toEqual([]));
+});
+
+test("if the note changed meanwhile, lost text does not overwrite it", async () => {
+  keepDraft("user_1", "1", kept("Mine", { revision: 0 }));
+  const { server, user } = open({ notes: [{ ...first, revision: 3 }] }, { path: "/note/1" });
+  await user.click(await screen.findByRole("button", { name: "Use the other version" }, { timeout: 3000 }));
+  expect(screen.getByLabelText("Note")).toHaveValue("Buy milk");
+  expect(server.db.notes[0].preview).toBe("Buy milk");
+  expect(listDrafts("user_1")).toEqual([]);
+});
+
+test("a new note lost in a crash is saved from the list", async () => {
+  keepDraft("user_1", newNoteId("k1"), kept("Idea", { title: "", clientKey: "k1", labelIds: ["w"], folderId: null }));
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+  const { server } = open({ labels: [work] });
+  await waitFor(() => expect(server.db.notes[0]).toMatchObject({ preview: "Idea", label_ids: ["w"], clientKey: "k1" }));
+  vi.restoreAllMocks();
+  expect(await findButton("Untitled")).toBeInTheDocument();
+  await waitFor(() => expect(listDrafts("user_1")).toEqual([]));
+});
+
+test("text that another tab may still be writing is left alone", async () => {
+  keepDraft("user_1", "1", kept("Buy milk and", { revision: 0 }));
+  const { server } = open({ notes: [first] });
+  await findButton("First");
+  expect(screen.queryByText(/kept on this device|Saving “/)).not.toBeInTheDocument();
+  expect(server.writes()).toEqual([]);
+});
+
+test("another person's kept text is not shown", async () => {
+  keepDraft("user_2", "1", kept("Secret", { revision: 0 }));
+  open({ notes: [first] }, { path: "/note/1" });
+  expect(await screen.findByLabelText("Note")).toHaveValue("Buy milk");
+});
+
+test("text of a note that is gone can become a new note", async () => {
+  keepDraft("user_1", "9", kept("Rescue me", { revision: 0 }));
+  const { server, user } = open({}, { path: "/note/9" });
+  await user.click(await findButton("Save it as a new note"));
+  expect(await screen.findByLabelText("Note")).toHaveValue("Rescue me");
+  await waitFor(() => expect(server.db.notes.map((n) => n.preview)).toEqual(["Rescue me"]), { timeout: 3000 });
+  expect(listDrafts("user_1").filter((d) => d.id === "9")).toEqual([]);
+});
+
+test("signing out with unsaved text asks first, and then removes it", async () => {
+  signOut.mockClear();
+  keepDraft("user_1", "1", kept("Buy milk!", { revision: 0 }));
+  const { user } = open({ notes: [first] });
+  await user.click(button(/^Account/));
+  await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  await user.click(await findButton("Cancel"));
+  expect(signOut).not.toHaveBeenCalled();
+  expect(listDrafts("user_1")).toHaveLength(1);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  await user.click(button(/^Account/));
+  await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  await user.click(await findButton("Sign out"));
+  expect(signOut).toHaveBeenCalledOnce();
+  expect(listDrafts("user_1")).toEqual([]);
+});
+
 // ---------- The page of a note ----------
 
 const at = (router) => router.state.location.pathname;
@@ -764,7 +962,7 @@ test("the browser's Back button saves first, and returns to the same list", asyn
 
 test("if saving fails, Back asks first, and staying keeps the text and the address", async () => {
   const { server, router, user, content } = await openNote();
-  server.failNext("PUT", "/api/notes", 500);
+  server.failNext("PUT", "/api/notes", { status: 400, body: { error: "No" } });
   await user.type(content, "!");
   act(() => void router.navigate(-1));
   await user.click(await findButton("Keep editing"));

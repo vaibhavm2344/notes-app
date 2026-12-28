@@ -1,6 +1,7 @@
 import React from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
+import { TOUCH, TOUCH_SIZE } from "../tokens";
 import { countFilters, NO_FILTERS, QUICK_FILTERS } from "../filters";
 
 function Chip({ isOn, children, onClick }) {
@@ -9,7 +10,7 @@ function Chip({ isOn, children, onClick }) {
       aria-pressed={isOn}
       onClick={onClick}
       sx={{
-        height: 34, px: 1.75, borderRadius: 99, border: 1, fontSize: "0.875rem", fontWeight: 500, fontFamily: "inherit",
+        height: 34, [TOUCH]: { height: TOUCH_SIZE }, px: 1.75, borderRadius: 99, border: 1, fontSize: "0.875rem", fontWeight: 500, fontFamily: "inherit",
         borderColor: isOn ? "primary.main" : "divider", bgcolor: isOn ? "ui.accent" : "ui.card", color: isOn ? "primary.main" : "text.primary",
         "&:hover": { borderColor: "primary.main" },
       }}

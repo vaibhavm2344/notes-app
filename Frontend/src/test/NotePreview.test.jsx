@@ -24,7 +24,7 @@ test("each format looks different on a card", () => {
   }
   expect(box.querySelector("em strong, strong em")).toHaveTextContent("both");
   expect(box.querySelector("hr")).toBeInTheDocument();
-  expect(box).toHaveTextContent("bill.pdf");
+  expect(box).not.toHaveTextContent("bill.pdf"); // The card names files by itself.
 });
 
 test("checklists show what is done", () => {

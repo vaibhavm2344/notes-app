@@ -23,3 +23,28 @@ export function usePreference(key, allowed, initial) {
 
   return [value, update];
 }
+
+// A set of IDs that is remembered in the same way.
+export function useStoredSet(key) {
+  const [ids, setIds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      return new Set(Array.isArray(saved) ? saved : []);
+    } catch {
+      return new Set();
+    }
+  });
+
+  function toggle(id) {
+    const next = new Set(ids);
+    if (!next.delete(id)) next.add(id);
+    setIds(next);
+    try {
+      localStorage.setItem(key, JSON.stringify([...next]));
+    } catch {
+      // It still applies until the page is reloaded.
+    }
+  }
+
+  return [ids, toggle];
+}

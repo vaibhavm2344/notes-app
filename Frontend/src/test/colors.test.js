@@ -33,6 +33,7 @@ for (const [name, t] of Object.entries({ light: tokens.light, dark: tokens.dark 
     ["text", "background", 4.5], ["textSoft", "background", 4.5], ["textSoft", "surface", 4.5], ["textSoft", "accent", 4.5],
     ["primary", "surface", 4.5], ["primary", "accent", 4.5], ["primary", "background", 4.5], ["onButton", "button", 4.5],
     ["success", "surface", 4.5], ["error", "surface", 4.5], ["text", "match", 4.5], ["text", "code", 4.5],
+    ...["codeComment", "codeKeyword", "codeString", "codeNumber", "codeTitle"].map((name) => [name, "code", 4.5]),
     ["field", "surface", 3], ["field", "background", 3], ["field", "card", 3],
   ])(`${name}: %s on %s`, (a, b, least) => {
     expect(contrast(t[a], t[b])).toBeGreaterThan(least);

@@ -31,7 +31,6 @@ import LabelChip from "./LabelChip";
 import NotePreview from "./NotePreview";
 import TimeAgo from "./TimeAgo";
 
-const LABELS_SHOWN = 2;
 
 // The server cuts the text around a match anywhere, 40 characters before it.
 const fromWholeWord = (text) => text.slice(text.slice(0, 40).search(/\s/) + 1);
@@ -80,14 +79,16 @@ const quickStyle = {
   "@media (hover: none)": { "& .card-quick": { display: "none" } },
 };
 
-function NoteCard({ note, labels, folderName = "", headingLevel = "h2", isList, words, showArchived = false, actions }) {
+function NoteCard({ note, labels, folderName = "", headingLevel = "h2", isList, isCompact, words, showArchived = false, actions }) {
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [hasMenu, setHasMenu] = useState(false); // Made on first use.
   const title = note.title.trim();
   const isTrashed = Boolean(note.trashed_at);
   const noteLabels = labels.filter((label) => note.label_ids.includes(label.id));
-  const hidden = noteLabels.slice(LABELS_SHOWN);
+  const labelsShown = isCompact && !isList ? 1 : 2;
+  const hidden = noteLabels.slice(labelsShown);
   const files = note.file_count - (note.cover_id ? 1 : 0); // The photo is on the card.
+  const lines = isCompact ? (isList ? 0 : 2) : isList ? 2 : 4; // Of the text.
 
   // Panels open next to the menu's button.
   const choose = (action) => () => {
@@ -102,13 +103,33 @@ function NoteCard({ note, labels, folderName = "", headingLevel = "h2", isList, 
     </MenuItem>
   );
 
+  // The folder and the files: above the last line, or in it where there is room.
+  const place = { display: "flex", alignItems: "center", gap: 0.5, minWidth: 0, mb: isList ? 0 : 0.25 };
+  const whereabouts = (
+    <>
+      {folderName && (
+        <Box sx={place}>
+          <FolderIcon titleAccess="Folder:" sx={{ fontSize: 16 }} />
+          <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><Highlight text={folderName} words={words} /></Box>
+        </Box>
+      )}
+      {files > 0 && (
+        <Box sx={place}>
+          <AttachIcon titleAccess="Attached:" sx={{ fontSize: 16 }} />
+          <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{note.file_name}</Box>
+          {files > 1 && <Box component="span" sx={{ flexShrink: 0 }}>and {files - 1} more</Box>}
+        </Box>
+      )}
+    </>
+  );
+
   return (
     <Paper
       component="li"
       variant="outlined"
       sx={[
         {
-          position: "relative", display: "flex", flexDirection: "column", p: 2, pb: 1.25, borderRadius: 1.5, minHeight: isList ? 0 : { sm: 208 },
+          position: "relative", display: "flex", flexDirection: "column", p: isCompact ? 1.5 : 2, pb: isCompact ? 0.5 : 1.25, borderRadius: 1.5, minHeight: isList ? 0 : { sm: isCompact ? 132 : 208 },
           transition: "border-color 120ms", "&:hover, &:focus-within": { borderColor: "ui.field" },
         },
         surface(note.color),
@@ -121,10 +142,19 @@ function NoteCard({ note, labels, folderName = "", headingLevel = "h2", isList, 
           src={fileUrl(note.cover_id)}
           alt="Photo in this note"
           loading="lazy"
-          sx={{ display: "block", width: "calc(100% + 32px)", height: 120, mx: -2, mt: -2, mb: 1.5, objectFit: "cover", borderRadius: "11px 11px 0 0" }}
+          sx={{ display: "block", width: isCompact ? "calc(100% + 24px)" : "calc(100% + 32px)", height: isCompact ? 80 : 120, m: isCompact ? -1.5 : -2, mb: 1.5, objectFit: "cover", borderRadius: "11px 11px 0 0" }}
         />
       )}
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
+        {note.cover_id && isList && (
+          <Box
+            component="img"
+            src={fileUrl(note.cover_id)}
+            alt="Photo in this note"
+            loading="lazy"
+            sx={{ flexShrink: 0, width: isCompact ? 32 : 56, height: isCompact ? 32 : 56, mr: 0.5, objectFit: "cover", borderRadius: 1 }}
+          />
+        )}
         <Typography variant="h2" component={headingLevel} sx={{ flex: 1, minWidth: 0 }}>
           {/* The button's ::after covers the card, so all of it opens the note. */}
           <ButtonBase
@@ -153,43 +183,33 @@ function NoteCard({ note, labels, folderName = "", headingLevel = "h2", isList, 
         )}
       </Box>
 
-      {note.match ? (
-        <Typography variant="body2" sx={{ mt: 0.75, ...clamp(isList ? 2 : 4) }}>
+      {note.match && lines > 0 ? (
+        <Typography variant="body2" sx={{ mt: 0.75, ...clamp(lines) }}>
           …<Highlight text={fromWholeWord(note.match)} words={words} />
         </Typography>
-      ) : note.preview_body ? (
-        <NotePreview body={note.preview_body} words={words} isShort={isList} />
+      ) : lines === 0 ? null : note.preview_body ? (
+        <NotePreview body={note.preview_body} words={words} height={{ 2: 42, 4: 96 }[lines]} />
       ) : (
         !note.cover_id && note.preview.trim() && (
-          <Typography variant="body2" sx={{ mt: 0.75, whiteSpace: "pre-wrap", ...clamp(isList ? 2 : 4) }}>
+          <Typography variant="body2" sx={{ mt: 0.75, whiteSpace: "pre-wrap", ...clamp(lines) }}>
             <Highlight text={note.preview} words={words} />
           </Typography>
         )
       )}
       {note.checklist && <Checklist {...note.checklist} />}
 
-      <Box sx={{ mt: "auto", pt: 1.5, fontSize: "0.8125rem", color: "text.secondary" }}>
-        {folderName && (
-          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 0.25 }}>
-            <FolderIcon titleAccess="Folder:" sx={{ fontSize: 16 }} />
-            <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folderName}</Box>
-          </Box>
-        )}
+      <Box sx={{ mt: "auto", pt: isCompact ? 0.25 : 1.5, fontSize: "0.8125rem", color: "text.secondary" }}>
+        {!isList && whereabouts}
         <Box sx={{ position: "relative", display: "flex", alignItems: "center", gap: 1.25, minHeight: 32 }}>
+          {isList && whereabouts}
           {noteLabels.length > 0 && (
             <Box component="ul" aria-label="Labels on this note" sx={{ display: "flex", gap: 1.25, minWidth: 0, listStyle: "none", p: 0, m: 0 }}>
-              {noteLabels.slice(0, LABELS_SHOWN).map((label) => (
+              {noteLabels.slice(0, labelsShown).map((label) => (
                 <Box component="li" key={label.id} sx={{ display: "flex", minWidth: 0 }}><LabelChip label={label} /></Box>
               ))}
               {hidden.length > 0 && (
                 <Box component="li" title={hidden.map((l) => l.name).join(", ")} sx={{ whiteSpace: "nowrap" }}>and {hidden.length} more</Box>
               )}
-            </Box>
-          )}
-          {files > 0 && (
-            <Box component="span" title={files === 1 ? "1 attachment" : `${files} attachments`} sx={{ display: "inline-flex", alignItems: "center" }}>
-              <AttachIcon titleAccess="Attachments:" sx={{ fontSize: 16 }} />
-              {files}
             </Box>
           )}
           <Box component="span" sx={{ ml: "auto", whiteSpace: "nowrap" }}>

@@ -175,13 +175,12 @@ function RichTextToolbar({ editor, isPage = false, isCompact = false, onAddFiles
       <Box
         role="toolbar"
         aria-label="Formatting"
-        sx={{ display: "flex", justifyContent: "space-between", p: 0.75, "& button": { width: 42, height: 44 } }}
+        sx={{ display: "flex", justifyContent: "space-between", px: 0.75, py: 0.5 }}
       >
         {mark("bold")}
         {block("taskList")}
         {block("bulletList")}
         {photo}
-        {attach}
         {undo}
         {redo}
         <Tool label="More formatting" icon={<MoreIcon />} aria-haspopup="dialog" aria-expanded={Boolean(more)} onClick={(event) => setMore(event.currentTarget)} />
@@ -195,11 +194,12 @@ function RichTextToolbar({ editor, isPage = false, isCompact = false, onAddFiles
           slotProps={{ paper: { role: "dialog", "aria-label": "More formatting", sx: { p: 1.5, width: 260 } } }}
         >
           {styleMenu}
-          <Box sx={{ display: "flex", flexWrap: "wrap", mt: 1, "& button": { width: 44, height: 44 } }} onClick={() => setMore(null)}>
+          <Box sx={{ display: "flex", flexWrap: "wrap", mt: 1 }} onClick={() => setMore(null)}>
             {["italic", "underline", "strike", "code"].map(mark)}
             {linkTool}
             {["orderedList", "blockquote", "codeBlock"].map(block)}
             {divider}
+            {attach}
           </Box>
         </Popover>
         {linkDialog}

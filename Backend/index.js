@@ -12,7 +12,9 @@ try {
   const config = loadConfig();
   config.warnings.forEach((warning) => console.warn(`Warning: ${warning}`));
 
-  await mongoose.connect(config.mongoUri);
+  // If the database cannot be reached, requests fail within seconds instead of
+  // hanging, and the app can say so.
+  await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 8_000, connectTimeoutMS: 8_000, socketTimeoutMS: 10_000 });
   console.log(`MongoDB connected (database: ${mongoose.connection.name})`);
 
   // Deletes files that no note uses any more. Safe if several servers do it.

@@ -15,6 +15,7 @@ export function createAutosave({ save, onStatus, delay = 1000 }) {
   let running = null;
   let failures = 0;
   let isStopped = false;
+  let isDisposed = false;
 
   const isDirty = () => version !== savedVersion;
   const report = (state, error = null) => onStatus({ state, error });
@@ -41,6 +42,7 @@ export function createAutosave({ save, onStatus, delay = 1000 }) {
     } catch (error) {
       if (error.isTemporary) {
         report("retrying", error);
+        if (isDisposed) return false;
         schedule(RETRY_SECONDS[Math.min(failures, RETRY_SECONDS.length - 1)] * 1000);
         failures += 1;
       } else {
@@ -53,7 +55,7 @@ export function createAutosave({ save, onStatus, delay = 1000 }) {
     failures = 0;
     if (isDirty()) {
       report("unsaved");
-      if (draft !== null) schedule(delay);
+      if (draft !== null && !isDisposed) schedule(delay);
     } else {
       report("saved");
     }
@@ -97,6 +99,10 @@ export function createAutosave({ save, onStatus, delay = 1000 }) {
       report("saved");
     },
 
-    dispose: () => clearTimeout(timer),
+    // A save that is on its way still finishes, but no other one starts.
+    dispose() {
+      isDisposed = true;
+      clearTimeout(timer);
+    },
   };
 }

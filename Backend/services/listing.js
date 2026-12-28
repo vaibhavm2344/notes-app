@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { ApiError } from "../middleware/errors.js";
 import Label from "../models/Label.js";
 import { ownLabels, visibleNotes } from "../policy.js";
-import { folderWithInside } from "./folders.js";
+import { folderWithInside, foldersNamed } from "./folders.js";
 
 // Turns the address parameters of GET /api/notes into database queries.
 
@@ -147,21 +147,22 @@ async function readFolder(user, params) {
   return { folderId: { $in: ids.map(toId) } };
 }
 
-// Every word must appear in the title, the text, or the name of a label.
+// Every word must appear in the title, the text, or the name of a label or
+// folder.
 async function readSearch(user, params) {
   const query = (readText(params, "q") ?? "").trim();
   if (query.length > QUERY_MAX) throw new ApiError(400, `Search is longer than ${QUERY_MAX} characters`);
   const words = [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))].slice(0, WORDS_MAX);
   if (words.length === 0) return { conditions: [], words };
 
-  const labels = await Label.find(ownLabels(user), { nameKey: 1 }).lean();
+  const [labels, folders] = await Promise.all([Label.find(ownLabels(user), { nameKey: 1 }).lean(), foldersNamed(user, words)]);
   return {
     words,
-    conditions: words.map((word) => {
+    conditions: words.map((word, i) => {
       // Escaped, so it is looked for as typed and cannot act as a pattern.
       const text = { $regex: word.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&"), $options: "i" };
       const named = labels.filter((l) => l.nameKey.includes(word)).map((l) => l._id);
-      return { $or: [{ title: text }, { content: text }, ...(named.length > 0 ? [{ labelIds: { $in: named } }] : [])] };
+      return { $or: [{ title: text }, { content: text }, ...(named.length > 0 ? [{ labelIds: { $in: named } }] : []), ...(folders[i].length > 0 ? [{ folderId: { $in: folders[i].map(toId) } }] : [])] };
     }),
   };
 }

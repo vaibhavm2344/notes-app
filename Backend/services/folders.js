@@ -79,6 +79,17 @@ export async function folderWithInside(user, id) {
   return tree.has(id) ? insideOf(tree, id) : [];
 }
 
+// For the search: per word, the folders with that word in their name, and the
+// folders inside those.
+export async function foldersNamed(user, words) {
+  const folders = await Folder.find(ownFolders(user), { nameKey: 1, parentId: 1 }).lean();
+  const tree = new Map(folders.map((f) => [f._id.toString(), f.parentId?.toString() ?? null]));
+  return words.map((word) => {
+    const named = folders.filter((f) => f.nameKey.includes(word));
+    return [...new Set(named.flatMap((f) => insideOf(tree, f._id.toString())))];
+  });
+}
+
 export async function listFolders(user) {
   const folders = await Folder.find(ownFolders(user)).sort({ nameKey: 1 });
   return folders.map(toResponse);

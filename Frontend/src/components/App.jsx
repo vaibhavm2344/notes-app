@@ -7,17 +7,19 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Fab from "@mui/material/Fab";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import * as api from "../api";
+import { keepDraft, newKey, newNoteId } from "../drafts";
 import { countFilters, NO_FILTERS } from "../filters";
 import { insideOf } from "../folders";
 import { useCounts } from "../hooks/useCounts";
 import { useDebounced } from "../hooks/useDebounced";
+import { useDraftSync } from "../hooks/useDraftSync";
 import { useFolders } from "../hooks/useFolders";
 import { useLabels } from "../hooks/useLabels";
 import { useNotes } from "../hooks/useNotes";
 import { useRecentSearches } from "../hooks/useRecentSearches";
 import { dayRange, sortNotes, SORTS, toWords } from "../notesView";
 import { usePreference } from "../preferences";
-import { SIZES } from "../tokens";
+import { aboveHomeBar, besideEdge, SIZES } from "../tokens";
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
 import ColorMenu from "./ColorMenu";
@@ -35,6 +37,7 @@ import SettingsDialog from "./SettingsDialog";
 import SortMenu from "./SortMenu";
 import TemplateDialog from "./TemplateDialog";
 import ToastNotification from "./ToastNotification";
+import UnsavedNotice from "./UnsavedNotice";
 
 const NEW = "new"; // In place of an ID in the address of a note.
 const TITLES = { active: "All notes", pinned: "Pinned", archive: "Archive", trash: "Trash" };
@@ -110,6 +113,7 @@ function App() {
   const [filters, setFilters] = useState(NO_FILTERS);
   const [sort, setSort] = usePreference("notes.sort", Object.keys(SORTS), "edited");
   const [layout, setLayout] = usePreference("notes.view", ["grid", "list"], "grid");
+  const [density, setDensity] = usePreference("notes.density", ["comfortable", "compact"], "comfortable");
   // Waits for a pause in typing. An emptied box takes effect at once.
   const settled = useDebounced(query.trim(), 250);
   const search = query.trim() && settled;
@@ -208,19 +212,50 @@ function App() {
     [placeNote, refreshCounts]
   );
 
+  // Notes that were closed, or lost in a crash, before they reached the server.
+  const sync = useDraftSync({
+    userId: currentUser,
+    isActive: !isEditing,
+    onSent(note) {
+      placeNote(note, { isNewHere: note.revision === 0 });
+      refreshCounts();
+    },
+  });
+
   function openNote(note) {
     if (query) recent.remember(query);
     leftAt.current = { id: note.id, y: window.scrollY };
     navigate(`/note/${note.id}`, { state: { cameFromList: true } });
   }
 
+  // The key goes into the browser's history, so reloading the page finds the
+  // text that was kept under it.
   function startNote(template) {
     setOpen(null);
-    // A search or filter could hide the new note.
-    clearSearch();
-    navigate(`/note/${NEW}`, {
-      state: { cameFromList: true, start: { labelIds: label ? [label.id] : [], folderId: folder?.id ?? null, template } },
+    clearSearch(); // It could hide the new note.
+    openNew({ clientKey: newKey(), labelIds: label ? [label.id] : [], folderId: folder?.id ?? null, template });
+  }
+
+  function openNew(start, options) {
+    leftAt.current = { id: newNoteId(start.clientKey), y: 0 };
+    navigate(`/note/${NEW}`, { state: { cameFromList: true, start }, ...options });
+  }
+
+  // Opens a note whose text is only in this browser, which then saves it.
+  function openDraft(draft) {
+    if (!draft.clientKey) return openNote({ id: draft.id });
+    openNew({
+      clientKey: draft.clientKey,
+      labelIds: (draft.labelIds ?? []).filter((id) => labels.labels.some((l) => l.id === id)),
+      folderId: folders.folders.some((f) => f.id === draft.folderId) ? draft.folderId : null,
     });
+  }
+
+  function rescueText(text) {
+    const clientKey = newKey();
+    const { labelIds, folderId: inFolder } = text;
+    keepDraft(currentUser, newNoteId(clientKey), { ...text, clientKey });
+    openNew({ clientKey, labelIds: labelIds ?? [], folderId: inFolder ?? null }, { replace: true });
   }
 
   // Going back, where possible, keeps the browser's own Back button sensible.
@@ -332,7 +367,7 @@ function App() {
 
   if (!isLoaded) {
     return (
-      <Box role="status" aria-label="Loading" sx={{ display: "grid", placeItems: "center", minHeight: "100vh" }}>
+      <Box role="status" aria-label="Loading" sx={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
         <CircularProgress />
       </Box>
     );
@@ -354,6 +389,7 @@ function App() {
         <NoteEditor
           key={session.key}
           noteId={session.noteId === NEW ? null : session.noteId}
+          userId={currentUser}
           start={session.start}
           isPhone={isPhone}
           labels={labels}
@@ -363,12 +399,15 @@ function App() {
           onClose={closeNote}
           onTrash={actions.trash}
           onRestore={actions.restore}
+          onRescue={rescueText}
+          onKept={sync.left}
           onNotify={showToast}
         />
       ) : (
         <Box sx={{ display: "flex" }}>
           <AppSidebar
             isOpen={isMenuOpen}
+            userId={currentUser}
             onClose={() => setMenuOpen(false)}
             labels={labels}
             folders={folders}
@@ -395,7 +434,8 @@ function App() {
                 )
               }
             />
-            <Box component="main" sx={{ p: { xs: 2, sm: 3, md: `${SIZES.page}px` }, pb: { xs: 12, sm: 8 }, maxWidth: 1760, mx: "auto" }}>
+            <Box component="main" sx={{ p: { xs: 2, sm: 3, md: `${SIZES.page}px` }, pb: { xs: aboveHomeBar(96), sm: aboveHomeBar(64) }, pr: { xs: besideEdge("right", 16), sm: besideEdge("right", 24), md: besideEdge("right", SIZES.page) }, maxWidth: 1760, mx: "auto" }}>
+              <UnsavedNotice sync={sync} onOpen={openDraft} />
               <NotesPage
                 place={place}
                 title={title}
@@ -407,6 +447,7 @@ function App() {
                 search={search}
                 sort={sort}
                 isList={layout === "list"}
+                isCompact={density === "compact"}
                 isPhone={isPhone}
                 labels={labels.labels}
                 folderNames={new Map(folders.folders.map((f) => [f.id, f.fullName]))}
@@ -425,7 +466,7 @@ function App() {
             <Fab
               variant="extended"
               onClick={() => startNote()}
-              sx={{ position: "fixed", right: 16, bottom: 24, gap: 1, borderRadius: 2, fontSize: "1rem", bgcolor: "ui.button", color: "ui.onButton", boxShadow: 3, "&:hover": { bgcolor: "ui.buttonHover" } }}
+              sx={{ position: "fixed", right: besideEdge("right", 16), bottom: aboveHomeBar(24), gap: 1, borderRadius: 2, fontSize: "1rem", bgcolor: "ui.button", color: "ui.onButton", boxShadow: 3, "&:hover": { bgcolor: "ui.buttonHover" } }}
             >
               <AddIcon />
               New note
@@ -467,6 +508,8 @@ function App() {
         onSortChange={setSort}
         layout={layout}
         onLayoutChange={setLayout}
+        density={density}
+        onDensityChange={setDensity}
         recent={recent}
         onClose={() => setOpen(null)}
       />

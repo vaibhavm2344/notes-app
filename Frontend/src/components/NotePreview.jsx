@@ -1,6 +1,5 @@
 import React, { createContext, useContext } from "react";
 import CheckedIcon from "@mui/icons-material/CheckBox";
-import FileIcon from "@mui/icons-material/AttachFile";
 import UncheckedIcon from "@mui/icons-material/CheckBoxOutlineBlank";
 import Box from "@mui/material/Box";
 import Highlight from "./Highlight";
@@ -78,19 +77,13 @@ function Block({ node }) {
     case "horizontalRule":
       return <Box component="hr" sx={{ my: 1, border: 0, borderTop: "2px solid", borderColor: "divider" }} />;
     case "file":
-      return (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, my: 0.25, fontWeight: 600 }}>
-          <FileIcon titleAccess="File:" fontSize="small" />
-          {node.attrs.name}
-        </Box>
-      );
+      return null; // The card names its files below the text.
     default:
       return <Box sx={{ whiteSpace: "pre-wrap", minHeight: "1.5em" }}><Inline nodes={node.content} /></Box>;
   }
 }
 
-function NotePreview({ body, words, isShort }) {
-  const height = isShort ? 42 : 96;
+function NotePreview({ body, words, height = 96 }) {
   return (
     <Box
       sx={{

@@ -29,3 +29,19 @@ export function insideOf(folders, id) {
   }
   return found;
 }
+
+// What to show of a tree from toTree when some folders are folded. The way to
+// `currentId`, the folder being viewed, is always open. Each folder gets
+// `hasInside` and `isOpen`.
+export function unfolded(tree, folded, currentId) {
+  const byId = new Map(tree.map((f) => [f.id, f]));
+  const above = (id) => {
+    const parent = byId.get(byId.get(id)?.parent_id);
+    return parent ? [parent.id, ...above(parent.id)] : [];
+  };
+  const wayToCurrent = new Set(currentId ? above(currentId) : []);
+  const isOpen = (id) => !folded.has(id) || wayToCurrent.has(id);
+  return tree
+    .filter((f) => above(f.id).every(isOpen))
+    .map((f) => ({ ...f, isOpen: isOpen(f.id), hasInside: tree.some((g) => g.parent_id === f.id) }));
+}

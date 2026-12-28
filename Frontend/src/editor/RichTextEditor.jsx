@@ -6,9 +6,10 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { uploadFile } from "../api";
 import { extensions } from "./extensions";
 import { preparePhoto } from "./files";
+import CodeLanguage from "./CodeLanguage";
 import SelectedFile from "./SelectedFile";
 import { useKeyboardHeight } from "../hooks/useKeyboardHeight";
-import { SIZES } from "../tokens";
+import { SIZES, TOUCH, TOUCH_SIZE } from "../tokens";
 import RichTextToolbar from "./RichTextToolbar";
 
 const styles = {
@@ -26,12 +27,23 @@ const styles = {
     "& li[data-checked]": { display: "flex", alignItems: "flex-start", gap: 1.25 },
     "& li[data-checked] > label": { flex: "0 0 auto", lineHeight: 1.55 },
     "& li[data-checked] > div": { flex: 1, minWidth: 0 },
+    [TOUCH]: {
+      // The whole square around the box takes the tap.
+      "& li[data-checked]": { gap: 0.5 },
+      "& li[data-checked] > label": { display: "grid", placeItems: "center", width: TOUCH_SIZE, height: TOUCH_SIZE, ml: -1.25 },
+      "& li[data-checked] > div": { py: 1 },
+    },
     "& li[data-checked=true] > div > p": { textDecoration: "line-through", color: "text.secondary" },
     "& input[type=checkbox]": { width: 24, height: 24, m: 0, verticalAlign: "middle", accentColor: "var(--mui-palette-primary-main)" },
     "& blockquote": { mx: 0, my: 1, pl: 2, borderLeft: "3px solid", borderColor: "primary.main" },
     "& code": { px: 0.5, py: 0.25, borderRadius: 0.5, bgcolor: "ui.code", fontSize: "0.9375em" },
     "& pre": { my: 1, p: 1.5, borderRadius: 1, bgcolor: "ui.code", whiteSpace: "pre-wrap" },
     "& pre code": { p: 0, bgcolor: "transparent" },
+    "& .hljs-comment, & .hljs-quote, & .hljs-meta": { color: "ui.codeComment" },
+    "& .hljs-keyword, & .hljs-selector-tag, & .hljs-tag, & .hljs-name, & .hljs-literal, & .hljs-type": { color: "ui.codeKeyword" },
+    "& .hljs-string, & .hljs-regexp, & .hljs-addition, & .hljs-symbol": { color: "ui.codeString" },
+    "& .hljs-number, & .hljs-attr, & .hljs-attribute, & .hljs-variable, & .hljs-deletion": { color: "ui.codeNumber" },
+    "& .hljs-title, & .hljs-section, & .hljs-built_in, & .hljs-selector-class, & .hljs-selector-id": { color: "ui.codeTitle" },
     "& hr": { my: 2, border: 0, borderTop: "2px solid", borderColor: "divider" },
     "& hr.ProseMirror-selectednode": { borderColor: "primary.main" },
     "& a": { color: "primary.main" },
@@ -142,7 +154,9 @@ function RichTextEditor({ initialBody, isPage = false, isPhone = false, heading,
     >
       {isAtBottom && error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
       <SelectedFile editor={editor} isReadOnly={isReadOnly} />
+      {!isReadOnly && isAtBottom && <CodeLanguage editor={editor} />}
       {!isReadOnly && <RichTextToolbar editor={editor} isPage={isPage} isCompact={isAtBottom} onAddFiles={startAdding} />}
+      {!isReadOnly && !isAtBottom && <CodeLanguage editor={editor} />}
       {!isAtBottom && error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
     </Box>
   );

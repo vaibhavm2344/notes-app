@@ -1,10 +1,12 @@
 import { getSchema } from "@tiptap/core";
 import { expect, test } from "vitest";
 import { cleanBody, SUPPORTED } from "../../../Backend/services/richText.js";
+import * as serverLanguages from "../../../Backend/services/languages.js";
+import * as languages from "../editor/languages";
 import { bodyFromText, isSameBody, linkFromInput, measure, safeLink } from "../editor/content";
 import { extensions } from "../editor/extensions";
 import { countText, dayRange, sortNotes } from "../notesView";
-import { insideOf, toTree } from "../folders";
+import { insideOf, toTree, unfolded } from "../folders";
 import { TEMPLATES } from "../templates";
 import { makeNote } from "./fakeServer";
 
@@ -78,4 +80,26 @@ test("folders: sorts the tree by name, and copes with missing parents and loops"
   ]);
   expect([...insideOf(folders, "a")]).toEqual(["a", "a2", "a1"]);
   expect([...insideOf(folders, "p")]).toEqual(["p", "q"]);
+});
+
+test("folders can be folded away, but never hide the one being viewed", () => {
+  const tree = toTree([["a", null], ["b", "a"], ["c", "b"], ["d", null]].map(([id, parent_id]) => ({ id, name: id, parent_id })));
+  const shown = (...args) => unfolded(tree, ...args).map((f) => `${f.id}${f.hasInside ? (f.isOpen ? "-" : "+") : ""}`);
+  expect(shown(new Set())).toEqual(["a-", "b-", "c", "d"]);
+  expect(shown(new Set(["a"]))).toEqual(["a+", "d"]);
+  expect(shown(new Set(["b", "gone"]))).toEqual(["a-", "b+", "d"]);
+  expect(shown(new Set(["a", "b"]), "c")).toEqual(["a-", "b-", "c", "d"]);
+  expect(shown(new Set(["a", "b"]), "b")).toEqual(["a-", "b+", "d"]);
+});
+
+test("the app and the server know the same code languages", () => {
+  expect(languages.LANGUAGES).toEqual(serverLanguages.LANGUAGES);
+  const names = ["JS", "tsx", "html", "c++", "sh", "constructor", "klingon", null, 5];
+  expect(names.map(languages.languageOf)).toEqual(["javascript", "typescript", "xml", "cpp", "bash", null, null, null, null]);
+  expect(names.map(serverLanguages.languageOf)).toEqual(names.map(languages.languageOf));
+  const code = (language) => ({ type: "doc", content: [{ type: "codeBlock", attrs: { language }, content: [{ type: "text", text: "x" }] }] });
+  for (const language of [null, "python", "js", "klingon"]) {
+    expect(isSameBody(cleanBody(code(language)).body, code(language)), language).toBe(true);
+  }
+  expect(isSameBody(code("python"), code("java"))).toBe(false);
 });

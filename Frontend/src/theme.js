@@ -1,5 +1,5 @@
 import { createTheme } from "@mui/material/styles";
-import { dark, FONT, light, RADIUS } from "./tokens";
+import { dark, FONT, light, RADIUS, TOUCH, TOUCH_SIZE } from "./tokens";
 
 const palette = (t, onPrimary) => ({
   primary: { main: t.primary, contrastText: onPrimary },
@@ -10,13 +10,16 @@ const palette = (t, onPrimary) => ({
   divider: t.border,
   // Not MUI's own. In `sx`, use them as "ui.card" and so on.
   ui: {
-    card: t.card, field: t.field, accent: t.accent, progress: t.progress, code: t.code, match: t.match,
+    card: t.card, field: t.field, accent: t.accent, progress: t.progress, code: t.code,
+    codeComment: t.codeComment, codeKeyword: t.codeKeyword, codeString: t.codeString, codeNumber: t.codeNumber, codeTitle: t.codeTitle, match: t.match,
     button: t.button, buttonHover: t.buttonHover, onButton: t.onButton,
   },
 });
 
 const ui = (name) => `var(--mui-palette-ui-${name})`;
 const color = (name) => `var(--mui-palette-${name})`;
+
+const touch = (style) => ({ [TOUCH]: style });
 
 const theme = createTheme({
   cssVariables: { colorSchemeSelector: "class" },
@@ -45,8 +48,8 @@ const theme = createTheme({
     MuiButton: {
       defaultProps: { disableElevation: true },
       styleOverrides: {
-        root: { minHeight: 40, borderRadius: 10 },
-        sizeSmall: { minHeight: 34, borderRadius: RADIUS.base, fontSize: "0.875rem" },
+        root: { minHeight: 40, borderRadius: 10, ...touch({ minHeight: TOUCH_SIZE }) },
+        sizeSmall: { minHeight: 34, borderRadius: RADIUS.base, fontSize: "0.875rem", ...touch({ minHeight: TOUCH_SIZE }) },
         // The main button is the same indigo in both themes.
         containedPrimary: {
           backgroundColor: ui("button"),
@@ -61,10 +64,13 @@ const theme = createTheme({
         },
       },
     },
+    MuiIconButton: { styleOverrides: { root: touch({ minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE }) } },
+    MuiCheckbox: { styleOverrides: { root: touch({ minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE }) } },
     MuiOutlinedInput: {
       styleOverrides: {
         root: {
           borderRadius: 10,
+          ...touch({ minHeight: TOUCH_SIZE }),
           "&:hover:not(.Mui-focused, .Mui-error) .MuiOutlinedInput-notchedOutline": { borderColor: color("text-secondary") },
         },
         notchedOutline: { borderColor: ui("field"), "& legend": { fontSize: "0.85em" } },
@@ -82,7 +88,7 @@ const theme = createTheme({
     MuiPopover: {
       styleOverrides: { paper: { borderRadius: RADIUS.card, border: `1px solid ${color("divider")}` } },
     },
-    MuiMenuItem: { styleOverrides: { root: { fontSize: "0.9375rem", minHeight: 40 } } },
+    MuiMenuItem: { styleOverrides: { root: { fontSize: "0.9375rem", minHeight: 40, ...touch({ minHeight: TOUCH_SIZE }) } } },
     MuiListItemIcon: { styleOverrides: { root: { color: color("text-secondary") } } },
     // MUI's default placeholder is too faint to read comfortably.
     MuiInputBase: {
@@ -93,6 +99,7 @@ const theme = createTheme({
         root: {
           color: color("text-secondary"),
           borderColor: ui("field"),
+          ...touch({ minWidth: TOUCH_SIZE }),
           "&.Mui-selected, &.Mui-selected:hover": { color: color("primary-main"), backgroundColor: ui("accent") },
         },
       },

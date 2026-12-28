@@ -10,15 +10,25 @@ import MenuList from "@mui/material/MenuList";
 import Popover from "@mui/material/Popover";
 import Typography from "@mui/material/Typography";
 import { useClerk, useUser } from "@clerk/react";
+import { forgetDrafts, listDrafts } from "../drafts";
 import { visuallyHidden } from "../visuallyHidden";
+import ConfirmDialog from "./ConfirmDialog";
 import { forgetSearches } from "../hooks/useRecentSearches";
 
-function AccountMenu() {
+function AccountMenu({ userId }) {
   const { signOut } = useClerk();
   const { user } = useUser();
   const [anchor, setAnchor] = useState(null);
+  const [isAsking, setAsking] = useState(false);
   const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || "";
   const name = user?.fullName || "";
+
+  // Nothing of this person stays behind in the browser.
+  function leave() {
+    forgetSearches();
+    forgetDrafts(userId);
+    signOut();
+  }
 
   if (!user) return null;
   return (
@@ -53,8 +63,9 @@ function AccountMenu() {
         <MenuList autoFocusItem aria-label="Account actions">
           <MenuItem
             onClick={() => {
-              forgetSearches();
-              signOut();
+              setAnchor(null);
+              if (listDrafts(userId).length > 0) setAsking(true);
+              else leave();
             }}
           >
             <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
@@ -62,6 +73,14 @@ function AccountMenu() {
           </MenuItem>
         </MenuList>
       </Popover>
+      <ConfirmDialog
+        open={isAsking}
+        title="Sign out and lose unsaved text?"
+        text="Some text you wrote was not saved yet and is only on this device. Signing out deletes it. To keep it, open the note first while you are online."
+        confirmLabel="Sign out"
+        onCancel={() => setAsking(false)}
+        onConfirm={leave}
+      />
     </>
   );
 }

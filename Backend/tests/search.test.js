@@ -126,6 +126,18 @@ describe("search", () => {
     assert.equal((await get({ q: "needle" })).json.notes[0].preview.length, 600);
   });
 
+  test("finds notes by the name of their folder, or of one above it, but not of someone else's", async () => {
+    const folder = async (name, parentId = null, token = alice) => (await api.request("POST", "/api/folders", { token, body: { name, parentId } })).json.id;
+    const college = await folder("College");
+    const maths = await folder("Maths", college);
+    await folder("Secret", null, twin);
+    await add({ title: "limits", folderId: maths }, { title: "fees", folderId: college }, { title: "loose" });
+    assert.deepEqual((await titles({ q: "coll" })).sort(), ["fees", "limits"]);
+    assert.deepEqual(await titles({ q: "maths" }), ["limits"]);
+    assert.deepEqual(await titles({ q: "college limits" }), ["limits"]);
+    assert.deepEqual(await titles({ q: "secret" }), []);
+  });
+
   test("pattern characters are looked for as typed", async () => {
     await add({ title: "Cost", content: "50% (approx.) [a-z] $5 c++ a\\b" }, { title: "Other", content: "nothing" });
     for (const q of ["50%", "(approx.)", "[a-z]", "$5", "c++", "a\\b"]) assert.deepEqual(await titles({ q }), ["Cost"], q);

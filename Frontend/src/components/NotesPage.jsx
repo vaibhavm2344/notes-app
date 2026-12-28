@@ -37,7 +37,7 @@ function greeting(name) {
 // A list of notes with its title and tools. `place` says which list this is,
 // and `tools` holds the controls for filtering, sorting and layout.
 function NotesPage({
-  place, title, unknown, notes, pinned, others, isFiltered, search, sort, isList, isPhone, labels, folderNames, words, actions, tools, quickFilters,
+  place, title, unknown, notes, pinned, others, isFiltered, search, sort, isList, isCompact, isPhone, labels, folderNames, words, actions, tools, quickFilters,
   onNew, onShowAll, onClearFilters, onEmptyTrash,
 }) {
   const { user } = useUser();
@@ -70,7 +70,7 @@ function NotesPage({
   }
 
   const cards = (list, name, headingLevel) => (
-    <Layout name={name}>
+    <Layout name={name} isCompact={isCompact}>
       {list.map((note) => (
         <NoteCard
           key={note.id}
@@ -79,6 +79,7 @@ function NotesPage({
           folderName={note.folder_id === folderId ? "" : folderNames.get(note.folder_id)}
           headingLevel={headingLevel}
           isList={isList}
+          isCompact={isCompact}
           words={words}
           showArchived={view !== "archive"}
           actions={actions}
@@ -112,7 +113,7 @@ function NotesPage({
           {!isPhone && <Typography variant="h1" sx={{ overflowWrap: "anywhere" }}>{heading}</Typography>}
           <Typography variant="body2" color="text.secondary" sx={{ mt: { sm: 0.5 } }}>
             <span role="status">{isFiltered ? `${plural(notes.total)} found` : plural(notes.total)}</span>
-            {newest && <>, last edited <Box component="span" sx={{ "& time": { textTransform: "lowercase" } }}><TimeAgo value={newest} /></Box></>}
+            {newest && <>, last edited <TimeAgo value={newest} inSentence /></>}
           </Typography>
         </Box>
         {!isPhone && <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>{tools}</Box>}

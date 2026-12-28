@@ -1,6 +1,6 @@
 # Audit of the current application, and plan
 
-29 December 2026. **Status: waiting for the owner's approval. No app code has changed for this brief.**
+29 December 2026. **Status: approved, and all seven stages built.** The result is at the end; the rest is the audit as it was approved.
 
 Covers the redesigned app on the branch `ui-redesign`, which was not committed yet at the time of the audit. Checked in a real browser with the real API and a throwaway database, at 320, 360, 375, 390, 414, 768, 1024 and 1440 px.
 
@@ -119,3 +119,29 @@ One at a time, each with its own plan and approval, in the brief's order. Versio
 - **Data:** no migration and nothing deleted. The only addition to stored notes is an optional language on code blocks. APIs only gain fields.
 - **Main risk:** stage 1 touches the code that saves text. Its tests cover a crash, a lost connection, two devices and signing out.
 - **Rollback:** each stage can be undone by itself. For stage 6, older server code ignores the language, so code blocks keep their text.
+
+## Result
+
+| Gap | Now |
+|---|---|
+| 1. Lost text | Text typed offline survives a closed tab, a crash and a reload, and is saved by itself once there is a connection. Closing a note offline is instant, and takes 3 seconds at most when the server does not answer |
+| 2. Offline state | "Offline. Kept on this device", shown at once |
+| 3. Touch targets | On touch screens all buttons are at least 44 px. Titles and tick boxes are drawn smaller, but the card and the square around the box take the tap |
+| 4. Notch and home bar | Room is kept on every side, and heights follow the visible screen |
+| 5. Folder tree | An arrow on each folder with others inside. What is folded is remembered |
+| 6. Folder names in search | Found, also through a folder above, and highlighted |
+| 7. Cards | Thumbnails in the list layout; the first file is named |
+| 8. Density | Settings, "Size of notes": Comfortable or Compact |
+| 9. Code colors | 20 languages. "No language" stays plain |
+| 10. Security tests | `access.test.js` tries every route as nobody, as another user, admin and super admin, and as a suspended owner. A new route that is not listed there fails the tests. `injection.test.js` sends database operators, extra fields and scripts |
+
+No security problem was found by the new tests.
+
+Found by the owner afterwards and fixed: with the internet off, "Done" froze the page. The server on the same computer still answered the browser, but was itself waiting for Atlas. The first tests had cut off the browser completely, so they missed it. The new ones freeze a real database while the page is in use.
+
+Limits to know:
+
+- The kept text is in the browser's own storage, readable by anyone who can use that browser profile, until it is saved or the person signs out. Text older than 30 days is removed.
+- Only text is kept. A photo or file that did not finish uploading has to be added again.
+- The page itself still needs a connection to load. Offline, an open page keeps working, but a new tab cannot be opened.
+- The notch, home bar and on-screen keyboard could only be tested in simulated phones. Check them on a real one.

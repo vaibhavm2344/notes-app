@@ -1,16 +1,26 @@
 // Turns any failure into an Error whose message can be shown to the user.
 const TIMEOUT_MS = 20_000;
 
+// Ends every request the moment the device goes offline. Without this, one that
+// is on its way would wait for its whole time limit.
+let connection = new AbortController();
+window.addEventListener("offline", () => {
+  connection.abort();
+  connection = new AbortController();
+});
+
 // Marks failures that may pass by themselves, so autosave can try again.
 const temporary = (message) => Object.assign(new Error(message), { isTemporary: true });
 
 async function request(path, { method = "GET", body, file, timeout = TIMEOUT_MS } = {}, action) {
+  const offline = () => Object.assign(temporary(`Could not ${action}. Check your connection and try again.`), { isOffline: true });
+  if (!navigator.onLine) throw offline();
   let res;
   try {
     res = await fetch(path, {
       method,
       credentials: "include",
-      signal: AbortSignal.timeout(timeout),
+      signal: AbortSignal.any([connection.signal, AbortSignal.timeout(timeout)]),
       ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
       ...(file && {
         headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) },
@@ -18,7 +28,7 @@ async function request(path, { method = "GET", body, file, timeout = TIMEOUT_MS 
       }),
     });
   } catch {
-    throw temporary(`Could not ${action}. Check your connection and try again.`);
+    throw offline();
   }
   if (res.ok) return res;
 
@@ -35,7 +45,7 @@ async function request(path, { method = "GET", body, file, timeout = TIMEOUT_MS 
       throw new Error(error ? `Could not ${action}. ${error}.` : `Could not ${action}. Please try again.`);
     }
     case 401:
-      throw new Error("Your session has ended. Sign in again.");
+      throw temporary("Your session has ended. Sign in again."); // Then it works again.
     case 403:
       throw new Error("Your account does not have access. It may be suspended.");
     case 404:

@@ -13,6 +13,8 @@ const BODY_ERRORS = {
   "entity.too.large": "Request is too large",
 };
 
+const DATABASE_AWAY = /^(Mongo(ose)?)?(ServerSelection|Network|PoolCleared|NotConnected)\w*Error$/;
+
 export function notFound(req, res) {
   res.status(404).json({ error: "Not found" });
 }
@@ -28,6 +30,11 @@ export function errorHandler(err, req, res, next) {
   const status = err.status || err.statusCode;
   if (status >= 400 && status < 500) {
     return res.status(status).json({ error: BODY_ERRORS[err.type] || "Bad request" });
+  }
+
+  if (DATABASE_AWAY.test(err.name)) {
+    console.error(`Database not reachable: ${err.name}`);
+    return res.status(503).json({ error: "The database cannot be reached" });
   }
 
   // Details stay in the server log and never reach the client.

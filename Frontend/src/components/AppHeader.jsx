@@ -9,7 +9,7 @@ import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import { visuallyHidden } from "../visuallyHidden";
-import { SIZES } from "../tokens";
+import { besideEdge, SIZES } from "../tokens";
 import SearchBar from "./SearchBar";
 import ThemeToggle from "./ThemeToggle";
 
@@ -39,7 +39,7 @@ function AppHeader({ isPhone, title, query, onQueryChange, recent, filter, canCr
       component="header"
       sx={{
         position: "sticky", top: 0, zIndex: "appBar", display: "flex", alignItems: "center", gap: { xs: 0.5, sm: 1.5 },
-        minHeight: { xs: 60, sm: SIZES.header }, px: { xs: 1, sm: 2, md: `${SIZES.page}px` }, bgcolor: "background.paper", borderBottom: 1, borderColor: "divider",
+        minHeight: { xs: 60, sm: SIZES.header }, pr: { xs: besideEdge("right", 8), sm: besideEdge("right", 16), md: besideEdge("right", SIZES.page) }, pl: { xs: besideEdge("left", 8), sm: besideEdge("left", 16), md: `${SIZES.page}px` }, bgcolor: "background.paper", borderBottom: 1, borderColor: "divider",
       }}
     >
       {isSearching ? (

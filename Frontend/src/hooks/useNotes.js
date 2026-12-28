@@ -92,6 +92,15 @@ export function useNotes(query, { userId, place: placeName, isInFolder }) {
     if (userId) load(null);
   }, [userId, load]);
 
+  // A list that could not be loaded is tried again when the connection returns.
+  const hasFailed = state.status === "error";
+  useEffect(() => {
+    if (!hasFailed) return undefined;
+    const retry = () => load(null);
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [hasFailed, load]);
+
   const change = useCallback((update) => {
     latest.current.changes?.push(update);
     setState(update);
