@@ -32,6 +32,8 @@ export function loadConfig(env = process.env) {
       secretKey: env.CLERK_SECRET_KEY,
     },
     webhookSecret: env.CLERK_WEBHOOK_SIGNING_SECRET || "",
+    // How long a note stays in the trash before it is deleted for good.
+    trashDays: readInteger(env, "TRASH_DAYS", { fallback: 30, min: 1, max: 365 }),
     warnings,
   };
 }

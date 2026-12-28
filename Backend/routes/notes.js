@@ -1,23 +1,37 @@
 import { Router } from "express";
 import * as notes from "../services/notes.js";
 
-const router = Router();
+export function createNoteRouter({ trashDays }) {
+  const router = Router();
 
-router.get("/", async (req, res) => {
-  res.json(await notes.listNotes(req.user, req.query));
-});
+  router.get("/", async (req, res) => {
+    res.json(await notes.listNotes(req.user, req.query));
+  });
 
-router.post("/", async (req, res) => {
-  res.json(await notes.createNote(req.user, req.body));
-});
+  router.post("/", async (req, res) => {
+    res.json(await notes.createNote(req.user, req.body));
+  });
 
-router.put("/:id", async (req, res) => {
-  res.json(await notes.updateNote(req.user, req.params.id, req.body));
-});
+  router.put("/:id", async (req, res) => {
+    res.json(await notes.updateNote(req.user, req.params.id, req.body));
+  });
 
-router.delete("/:id", async (req, res) => {
-  await notes.deleteNote(req.user, req.params.id);
-  res.sendStatus(200);
-});
+  router.patch("/:id", async (req, res) => {
+    res.json(await notes.organizeNote(req.user, req.params.id, req.body));
+  });
 
-export default router;
+  router.post("/:id/trash", async (req, res) => {
+    res.json(await notes.trashNote(req.user, req.params.id, trashDays));
+  });
+
+  router.post("/:id/restore", async (req, res) => {
+    res.json(await notes.restoreNote(req.user, req.params.id));
+  });
+
+  router.delete("/:id", async (req, res) => {
+    await notes.deleteNote(req.user, req.params.id);
+    res.sendStatus(200);
+  });
+
+  return router;
+}

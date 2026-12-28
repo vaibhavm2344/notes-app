@@ -28,7 +28,7 @@ function limiter(limit, options = {}) {
   });
 }
 
-export const DEFAULT_LIMITS = { perAddress: 600, perUser: 300, writesPerUser: 60 };
+export const DEFAULT_LIMITS = { perAddress: 600, perUser: 300, writesPerUser: 120 };
 
 export function createLimiters(limits) {
   const byUser = { keyGenerator: (req) => req.user.id };

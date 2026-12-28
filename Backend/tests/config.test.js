@@ -22,6 +22,7 @@ test("accepts a full setup and applies safe defaults", () => {
   assert.deepEqual(config.allowedOrigins, ["http://localhost:5173"]);
   assert.equal(config.trustProxy, 0);
   assert.equal(config.webhookSecret, "");
+  assert.equal(config.trashDays, 30);
   assert.deepEqual(config.warnings, []);
 });
 
@@ -45,4 +46,5 @@ for (const value of ["*", "https://a.example/", "a.example", "https://a.example,
 test("rejects invalid numbers", () => {
   assert.throws(() => loadConfig({ ...valid, PORT: "abc" }), /PORT/);
   assert.throws(() => loadConfig({ ...valid, TRUST_PROXY: "true" }), /TRUST_PROXY/);
+  assert.throws(() => loadConfig({ ...valid, TRASH_DAYS: "0" }), /TRASH_DAYS/);
 });

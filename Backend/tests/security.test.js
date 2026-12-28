@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test, { after, before, beforeEach, describe } from "node:test";
 import AuditLog from "../models/AuditLog.js";
+import Label from "../models/Label.js";
 import Note from "../models/Note.js";
 import User from "../models/User.js";
 import { ORIGIN, signWebhook, startTestServer, tokenFor } from "./helpers.js";
@@ -125,6 +126,7 @@ test("the audit log records deletes and refusals, without note text", async () =
     body: { title: "Private plan", content: "secret words" },
   });
   await api.request("DELETE", `/api/notes/${note.id}`, { token: bob });
+  await api.request("POST", `/api/notes/${note.id}/trash`, { token: alice });
   await api.request("DELETE", `/api/notes/${note.id}`, { token: alice });
   const log = await AuditLog.find({ targetId: note.id }).sort({ createdAt: 1, _id: 1 });
   assert.deepEqual(
@@ -141,11 +143,15 @@ describe("account deletion webhook", () => {
   beforeEach(async () => {
     await post(alice);
     await post(bob);
+    for (const token of [alice, bob]) {
+      await api.request("POST", "/api/labels", { token, body: { name: "Work" } });
+    }
   });
 
   test("removes that person's notes only, and an old session cannot come back", async () => {
     assert.equal((await send(signWebhook(deleted("user_alice")))).status, 204);
     assert.deepEqual((await Note.find()).map((n) => n.userId), ["user_bob"]);
+    assert.deepEqual((await Label.find()).map((l) => l.userId), ["user_bob"]);
     assert.equal((await get(alice)).status, 401);
     assert.equal((await post(alice)).status, 401);
     assert.equal((await User.findById("user_alice")).status, "deleted");

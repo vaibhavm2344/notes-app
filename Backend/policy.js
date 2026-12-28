@@ -12,7 +12,7 @@ const PLATFORM = {
 // What a person may do with a note, by their relation to it. Platform roles are
 // left out on purpose: being an admin never opens someone's notes.
 const NOTE = {
-  owner: ["note:read", "note:update", "note:delete"],
+  owner: ["note:read", "note:update", "note:organize", "note:trash", "note:delete"],
 };
 
 function noteRelation(user, note) {
@@ -36,6 +36,11 @@ export function canOnPlatform(user, action, target) {
     return reach.includes(target.role);
   }
   return true;
+}
+
+// Labels are personal: only the person who made one can use or change it.
+export function ownLabels(user) {
+  return { userId: user.id };
 }
 
 // The database filter for every note this person may see in their list.

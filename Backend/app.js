@@ -5,7 +5,9 @@ import helmet from "helmet";
 import { requireUser } from "./middleware/auth.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
 import { checkOrigin, createLimiters, DEFAULT_LIMITS } from "./middleware/security.js";
-import noteRoutes from "./routes/notes.js";
+import labelRoutes from "./routes/labels.js";
+import { createNoteRouter } from "./routes/notes.js";
+import trashRoutes from "./routes/trash.js";
 import { createWebhookRouter } from "./routes/webhooks.js";
 
 // Room for the longest allowed note, including letters that take several bytes.
@@ -13,7 +15,7 @@ const BODY_LIMIT = "400kb";
 
 // Builds the app without starting it, so tests can run it on their own port.
 // The order below matters: cheap checks first, then identity, then the routes.
-export function createApp({ allowedOrigins, clerk, trustProxy = 0, webhookSecret = "", limits = {} }) {
+export function createApp({ allowedOrigins, clerk, trustProxy = 0, webhookSecret = "", trashDays = 30, limits = {} }) {
   const limiters = createLimiters({ ...DEFAULT_LIMITS, ...limits });
   const app = express();
   app.set("trust proxy", trustProxy);
@@ -35,7 +37,9 @@ export function createApp({ allowedOrigins, clerk, trustProxy = 0, webhookSecret
   app.use("/api", requireUser, limiters.perUser, limiters.writesPerUser);
   app.use(express.json({ limit: BODY_LIMIT }));
 
-  app.use("/api/notes", noteRoutes);
+  app.use("/api/notes", createNoteRouter({ trashDays }));
+  app.use("/api/trash", trashRoutes);
+  app.use("/api/labels", labelRoutes);
 
   app.use(notFound);
   app.use(errorHandler);

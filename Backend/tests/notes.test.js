@@ -50,6 +50,7 @@ describe("notes", () => {
     await create(alice, { title: "Two", content: "b" });
     assert.deepEqual((await list(alice)).map((n) => n.title), ["Two", "One"]);
 
+    await api.request("POST", `/api/notes/${first.json.id}/trash`, { token: alice });
     const res = await api.request("DELETE", `/api/notes/${first.json.id}`, { token: alice });
     assert.equal(res.status, 200);
     assert.deepEqual((await list(alice)).map((n) => n.title), ["Two"]);

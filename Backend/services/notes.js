@@ -1,11 +1,21 @@
 import { ApiError } from "../middleware/errors.js";
+import { COLORS } from "../models/colors.js";
 import Note, { CONTENT_MAX, TITLE_MAX } from "../models/Note.js";
 import { canOnNote, visibleNotes } from "../policy.js";
 import { audit } from "./audit.js";
+import { readLabelIds } from "./labels.js";
 
 const NOTE_ID = /^[0-9a-f]{24}$/i;
 export const PAGE_MAX = 100;
 const PAGE_DEFAULT = 50;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Every note is in exactly one of these. `null` also matches a missing field.
+const VIEWS = {
+  active: { trashedAt: null, archivedAt: null },
+  archive: { trashedAt: null, archivedAt: { $ne: null } },
+  trash: { trashedAt: { $ne: null } },
+};
 
 export function toResponse(note) {
   return {
@@ -15,6 +25,12 @@ export function toResponse(note) {
     created_at: note.createdAt,
     updated_at: note.updatedAt,
     revision: note.__v ?? 0,
+    pinned: note.pinned,
+    color: note.color,
+    label_ids: note.labelIds.map(String),
+    archived: note.archivedAt !== null,
+    trashed_at: note.trashedAt,
+    purge_at: note.purgeAt,
   };
 }
 
@@ -50,6 +66,10 @@ async function getNoteFor(user, action, id) {
   return note;
 }
 
+function refuseIfTrashed(note) {
+  if (note.trashedAt) throw new ApiError(400, "Note is in the trash. Restore it first");
+}
+
 // A cursor marks the last note sent. It holds that note's date and ID, so
 // paging stays correct while notes are added or removed.
 const writeCursor = (note) =>
@@ -70,9 +90,12 @@ function readLimit(value) {
   return Number(value);
 }
 
-export async function listNotes(user, { limit, cursor } = {}) {
+export async function listNotes(user, { limit, cursor, view = "active" } = {}) {
+  if (typeof view !== "string" || !Object.hasOwn(VIEWS, view)) {
+    throw new ApiError(400, "View must be active, archive or trash");
+  }
   const size = readLimit(limit);
-  const filter = { ...visibleNotes(user), ...(cursor !== undefined && readCursor(cursor)) };
+  const filter = { ...visibleNotes(user), ...VIEWS[view], ...(cursor !== undefined && readCursor(cursor)) };
   // One extra note shows whether there is another page.
   const found = await Note.find(filter).sort({ createdAt: -1, _id: -1 }).limit(size + 1);
   const page = found.slice(0, size);
@@ -83,7 +106,9 @@ export async function listNotes(user, { limit, cursor } = {}) {
 }
 
 export async function createNote(user, body) {
-  const note = await Note.create({ ...readFields(body), userId: user.id });
+  const fields = readFields(body);
+  const labelIds = await readLabelIds(user, body.labelIds ?? []);
+  const note = await Note.create({ ...fields, labelIds, userId: user.id });
   return toResponse(note);
 }
 
@@ -91,13 +116,14 @@ export async function createNote(user, body) {
 // loaded; if the note has changed since, nothing is overwritten.
 export async function updateNote(user, id, body) {
   const note = await getNoteFor(user, "note:update", id);
+  refuseIfTrashed(note);
   const fields = readFields(body);
   const { revision } = body;
   if (!Number.isInteger(revision) || revision < 0) throw new ApiError(400, "Revision is required");
 
   const updated = await Note.findOneAndUpdate(
     // A note stored without a revision counts as revision 0.
-    { _id: note._id, userId: note.userId, __v: revision === 0 ? { $in: [0, null] } : revision },
+    { _id: note._id, userId: note.userId, trashedAt: null, __v: revision === 0 ? { $in: [0, null] } : revision },
     { $set: fields, $inc: { __v: 1 } },
     { returnDocument: "after" }
   );
@@ -105,12 +131,81 @@ export async function updateNote(user, id, body) {
 
   const current = await Note.findById(id);
   if (!current) throw new ApiError(404, "Not found");
+  refuseIfTrashed(current);
   throw new ApiError(409, "Note has changed", { note: toResponse(current) });
 }
 
+// Changes where a note belongs, not what it says. The revision and the edited
+// date stay the same, so this never conflicts with someone typing.
+const organize = (note, change, filter = {}) =>
+  Note.findOneAndUpdate({ _id: note._id, userId: note.userId, ...filter }, { $set: change }, {
+    returnDocument: "after",
+    timestamps: false,
+  });
+
+export async function organizeNote(user, id, body) {
+  const note = await getNoteFor(user, "note:organize", id);
+  refuseIfTrashed(note);
+
+  const { pinned, archived, color, labelIds } = body || {};
+  const change = {};
+  for (const [name, value] of Object.entries({ pinned, archived })) {
+    if (value !== undefined && typeof value !== "boolean") {
+      throw new ApiError(400, `${name} must be true or false`);
+    }
+  }
+  if (pinned && archived) throw new ApiError(400, "An archived note cannot be pinned");
+  // Pinning brings a note out of the archive, and archiving unpins it.
+  if (pinned !== undefined) Object.assign(change, { pinned }, pinned && { archivedAt: null });
+  if (archived !== undefined) {
+    Object.assign(change, archived ? { archivedAt: note.archivedAt ?? new Date(), pinned: false } : { archivedAt: null });
+  }
+  if (color !== undefined) {
+    if (!COLORS.includes(color)) throw new ApiError(400, "Unknown color");
+    change.color = color;
+  }
+  if (labelIds !== undefined) change.labelIds = await readLabelIds(user, labelIds);
+  if (Object.keys(change).length === 0) throw new ApiError(400, "Nothing to change");
+
+  const updated = await organize(note, change, { trashedAt: null });
+  if (!updated) throw new ApiError(404, "Not found");
+  return toResponse(updated);
+}
+
+export async function trashNote(user, id, trashDays) {
+  const note = await getNoteFor(user, "note:trash", id);
+  if (note.trashedAt) return toResponse(note); // Keeps the original deadline.
+  const now = Date.now();
+  const updated = await organize(note, {
+    trashedAt: new Date(now),
+    purgeAt: new Date(now + trashDays * DAY_MS),
+  });
+  if (!updated) throw new ApiError(404, "Not found");
+  return toResponse(updated);
+}
+
+// Puts a note back where it was, pinned or archived as before.
+export async function restoreNote(user, id) {
+  const note = await getNoteFor(user, "note:trash", id);
+  const updated = await organize(note, { trashedAt: null, purgeAt: null });
+  if (!updated) throw new ApiError(404, "Not found");
+  return toResponse(updated);
+}
+
+// Only from the trash, so one wrong request can never destroy a note.
 export async function deleteNote(user, id) {
   const note = await getNoteFor(user, "note:delete", id);
-  const { deletedCount } = await Note.deleteOne({ _id: note._id, userId: note.userId });
-  if (deletedCount === 0) throw new ApiError(404, "Not found");
+  const { deletedCount } = await Note.deleteOne({
+    _id: note._id,
+    userId: note.userId,
+    trashedAt: { $ne: null },
+  });
+  if (deletedCount === 0) throw new ApiError(400, "Move the note to the trash first");
   await audit(user.id, "note.deleted", id);
+}
+
+export async function emptyTrash(user) {
+  const { deletedCount } = await Note.deleteMany({ ...visibleNotes(user), ...VIEWS.trash });
+  if (deletedCount > 0) await audit(user.id, "trash.emptied", user.id);
+  return { deleted: deletedCount };
 }

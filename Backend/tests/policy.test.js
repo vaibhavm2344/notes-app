@@ -4,7 +4,7 @@ import { canOnNote, canOnPlatform, ROLES, visibleNotes } from "../policy.js";
 
 const person = (id, role = ROLES.USER, status = "active") => ({ id, role, status });
 const note = { userId: "alice" };
-const NOTE_ACTIONS = ["note:read", "note:update", "note:delete"];
+const NOTE_ACTIONS = ["note:read", "note:update", "note:organize", "note:trash", "note:delete"];
 
 test("owners can do everything with their note; no other role can do anything", () => {
   for (const action of NOTE_ACTIONS) {
