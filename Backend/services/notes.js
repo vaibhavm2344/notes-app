@@ -4,9 +4,11 @@ import Note, { CONTENT_MAX, TITLE_MAX } from "../models/Note.js";
 import { canOnNote, visibleNotes } from "../policy.js";
 import { checkAttachments, markUse, removeUnused } from "./attachments.js";
 import { audit } from "./audit.js";
+import { readFolderId } from "./folders.js";
 import { readLabelIds } from "./labels.js";
 import { PREVIEW_MAX, readListQuery } from "./listing.js";
 import { cleanBody, startOf } from "./richText.js";
+import { dropVersions, findVersion, isDue, keepVersion, listVersions, textOf } from "./versions.js";
 
 const NOTE_ID = /^[0-9a-f]{24}$/i;
 const CLIENT_KEY = /^[0-9a-f-]{36}$/;
@@ -29,6 +31,7 @@ const toSummary = (note) => ({
   pinned: note.pinned ?? false,
   color: note.color ?? "none",
   label_ids: (note.labelIds ?? []).map(String),
+  folder_id: note.folderId?.toString() ?? null,
   archived: Boolean(note.archivedAt),
   trashed_at: note.trashedAt ?? null,
   purge_at: note.purgeAt ?? null,
@@ -103,14 +106,15 @@ export async function getNote(user, id) {
 // same note comes back, marked `repeated`, and no second one is added.
 export async function createNote(user, input) {
   const fields = readFields(input);
-  const { labelIds = [], clientKey } = input;
+  const { labelIds = [], folderId = null, clientKey } = input;
   if (clientKey !== undefined && !(typeof clientKey === "string" && CLIENT_KEY.test(clientKey))) {
     throw new ApiError(400, "Invalid client key");
   }
   const labels = await readLabelIds(user, labelIds);
+  const folder = await readFolderId(user, folderId);
   await checkAttachments(user, fields.attachmentIds);
   try {
-    const note = await Note.create({ ...fields, labelIds: labels, clientKey, userId: user.id });
+    const note = await Note.create({ ...fields, labelIds: labels, folderId: folder, clientKey, userId: user.id });
     await markUse([], fields.attachmentIds);
     return toResponse(note);
   } catch (err) {
@@ -121,31 +125,77 @@ export async function createNote(user, input) {
   }
 }
 
-// Replaces a note's title and content. `revision` is the one the client
-// loaded; if the note has changed since, nothing is overwritten.
-export async function updateNote(user, id, body) {
-  const note = await getNoteFor(user, "note:update", id);
-  refuseIfTrashed(note);
-  const fields = readFields(body);
-  const { revision } = body;
+function readRevision(body) {
+  const revision = body?.revision;
   if (!Number.isInteger(revision) || revision < 0) throw new ApiError(400, "Revision is required");
+  return revision;
+}
+
+// Writes new text over a note. `revision` is the one the client loaded; if the
+// note has changed since, nothing is overwritten.
+async function writeText(user, note, fields, revision, { mustKeep = false } = {}) {
+  refuseIfTrashed(note);
   await checkAttachments(user, fields.attachmentIds);
+
+  let dropped = [];
+  const keeps = (note.__v ?? 0) === revision && (mustKeep || isDue(note));
+  if (keeps) dropped = await keepVersion(note);
 
   const updated = await Note.findOneAndUpdate(
     // A note stored without a revision counts as revision 0.
     { _id: note._id, userId: note.userId, trashedAt: null, __v: revision === 0 ? { $in: [0, null] } : revision },
-    { $set: fields, $inc: { __v: 1 } },
+    { $set: { ...fields, editedBy: user.id, ...(keeps && { versionedAt: new Date() }) }, $inc: { __v: 1 } },
     { returnDocument: "after" }
   );
   if (updated) {
-    await markUse(note.attachmentIds, fields.attachmentIds);
+    await markUse([...note.attachmentIds, ...dropped], fields.attachmentIds.map(String));
     return toResponse(updated);
   }
 
-  const current = await Note.findById(id);
+  const current = await Note.findById(note._id);
   if (!current) throw new ApiError(404, "Not found");
   refuseIfTrashed(current);
   throw new ApiError(409, "Note has changed", { note: toResponse(current) });
+}
+
+// `keepCurrent` always puts the present text in the history first. It is sent
+// when someone chooses to save over a version from another device.
+export async function updateNote(user, id, body) {
+  const note = await getNoteFor(user, "note:update", id);
+  return writeText(user, note, readFields(body), readRevision(body), { mustKeep: body.keepCurrent === true });
+}
+
+const versionSummary = (version) => ({
+  revision: version.revision,
+  title: version.title,
+  preview: version.content.slice(0, PREVIEW_MAX),
+  saved_at: version.savedAt,
+  author_id: version.authorId,
+});
+
+export async function getVersions(user, id) {
+  const note = await getNoteFor(user, "note:read", id);
+  return (await listVersions(note._id)).map(versionSummary);
+}
+
+async function findVersionFor(user, action, id, revision) {
+  const note = await getNoteFor(user, action, id);
+  if (!/^\d{1,9}$/.test(revision)) throw new ApiError(400, "Invalid revision");
+  const version = await findVersion(note._id, Number(revision));
+  if (!version) throw new ApiError(404, "Not found");
+  return { note, version };
+}
+
+export async function getVersion(user, id, revision) {
+  const { version } = await findVersionFor(user, "note:read", id, revision);
+  return { ...versionSummary(version), content: version.content, body: version.body };
+}
+
+// Puts old text back as a new change. The present text goes into the history,
+// so restoring can itself be undone.
+export async function restoreVersion(user, id, revision, body) {
+  const { note, version } = await findVersionFor(user, "note:update", id, revision);
+  return writeText(user, note, textOf(version), readRevision(body), { mustKeep: true });
 }
 
 // Changes where a note belongs, not what it says. The revision and the edited
@@ -160,7 +210,7 @@ export async function organizeNote(user, id, body) {
   const note = await getNoteFor(user, "note:organize", id);
   refuseIfTrashed(note);
 
-  const { pinned, archived, color, labelIds } = body || {};
+  const { pinned, archived, color, labelIds, folderId } = body || {};
   const change = {};
   for (const [name, value] of Object.entries({ pinned, archived })) {
     if (value !== undefined && typeof value !== "boolean") {
@@ -181,6 +231,7 @@ export async function organizeNote(user, id, body) {
     change.color = color;
   }
   if (labelIds !== undefined) change.labelIds = await readLabelIds(user, labelIds);
+  if (folderId !== undefined) change.folderId = await readFolderId(user, folderId);
   if (Object.keys(change).length === 0) throw new ApiError(400, "Nothing to change");
 
   const updated = await organize(note, change, { trashedAt: null });
@@ -217,15 +268,17 @@ export async function deleteNote(user, id) {
     trashedAt: { $ne: null },
   });
   if (deletedCount === 0) throw new ApiError(400, "Move the note to the trash first");
-  await removeUnused(note.attachmentIds);
+  await removeUnused([...note.attachmentIds, ...(await dropVersions([note._id]))]);
   await audit(user.id, "note.deleted", id);
 }
 
 export async function emptyTrash(user) {
   const filter = { ...visibleNotes(user), trashedAt: { $ne: null } };
-  const files = await Note.distinct("attachmentIds", filter);
-  const { deletedCount } = await Note.deleteMany(filter);
-  await removeUnused(files);
+  const [ids, files] = await Promise.all([Note.distinct("_id", filter), Note.distinct("attachmentIds", filter)]);
+  const { deletedCount } = await Note.deleteMany({ ...filter, _id: { $in: ids } });
+  // A note restored at this very moment is still there, and keeps its history.
+  const left = new Set((await Note.distinct("_id", { _id: { $in: ids } })).map(String));
+  await removeUnused([...files, ...(await dropVersions(ids.filter((id) => !left.has(String(id)))))]);
   if (deletedCount > 0) await audit(user.id, "trash.emptied", user.id);
   return { deleted: deletedCount };
 }

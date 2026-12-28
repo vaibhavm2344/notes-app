@@ -4,8 +4,10 @@ import test, { after, before, beforeEach, describe } from "node:test";
 import Attachment from "../models/Attachment.js";
 import AttachmentData from "../models/AttachmentData.js";
 import AuditLog from "../models/AuditLog.js";
+import Folder from "../models/Folder.js";
 import Label from "../models/Label.js";
 import Note from "../models/Note.js";
+import NoteVersion from "../models/NoteVersion.js";
 import User from "../models/User.js";
 import { ORIGIN, signWebhook, startTestServer, tokenFor } from "./helpers.js";
 
@@ -147,6 +149,10 @@ describe("account deletion webhook", () => {
     await post(bob);
     for (const token of [alice, bob]) {
       await api.request("POST", "/api/labels", { token, body: { name: "Work" } });
+      await api.request("POST", "/api/folders", { token, body: { name: "Home" } });
+      const [note] = (await get(token)).json.notes;
+      const body = { title: "T2", content: "", revision: 0, keepCurrent: true };
+      await api.request("PUT", `/api/notes/${note.id}`, { token, body });
       await api.request("POST", "/api/attachments", { token, raw: "hello", headers: { "content-type": "application/octet-stream" } });
     }
   });
@@ -155,6 +161,8 @@ describe("account deletion webhook", () => {
     assert.equal((await send(signWebhook(deleted("user_alice")))).status, 204);
     assert.deepEqual((await Note.find()).map((n) => n.userId), ["user_bob"]);
     assert.deepEqual((await Label.find()).map((l) => l.userId), ["user_bob"]);
+    assert.deepEqual((await Folder.find()).map((f) => f.userId), ["user_bob"]);
+    assert.deepEqual((await NoteVersion.find()).map((v) => v.authorId), ["user_bob"]);
     assert.deepEqual((await Attachment.find()).map((f) => f.userId), ["user_bob"]);
     assert.equal(await AttachmentData.countDocuments(), 1);
     assert.equal((await get(alice)).status, 401);

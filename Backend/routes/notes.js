@@ -24,6 +24,18 @@ export function createNoteRouter({ trashDays }) {
     res.json(await notes.organizeNote(req.user, req.params.id, req.body));
   });
 
+  router.get("/:id/versions", async (req, res) => {
+    res.json({ versions: await notes.getVersions(req.user, req.params.id) });
+  });
+
+  router.get("/:id/versions/:revision", async (req, res) => {
+    res.json(await notes.getVersion(req.user, req.params.id, req.params.revision));
+  });
+
+  router.post("/:id/versions/:revision/restore", async (req, res) => {
+    res.json(await notes.restoreVersion(req.user, req.params.id, req.params.revision, req.body));
+  });
+
   router.post("/:id/trash", async (req, res) => {
     res.json(await notes.trashNote(req.user, req.params.id, trashDays));
   });

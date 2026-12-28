@@ -21,6 +21,9 @@ const noteSchema = new mongoose.Schema(
     // The start of `body`, for cards, and the first photo in it.
     previewBody: { type: mongoose.Schema.Types.Mixed, default: null },
     coverId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    // When a version was last kept, and who wrote the present text.
+    versionedAt: { type: Date, default: null },
+    editedBy: { type: String, default: null },
     // Made by the client for each new note, so sending it twice adds one note.
     clientKey: { type: String },
 
@@ -29,6 +32,7 @@ const noteSchema = new mongoose.Schema(
     pinned: { type: Boolean, default: false },
     color: { type: String, enum: COLORS, default: "none" },
     labelIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
+    folderId: { type: mongoose.Schema.Types.ObjectId, default: null },
     archivedAt: { type: Date, default: null },
     trashedAt: { type: Date, default: null },
     // Set only while in the trash. MongoDB deletes the note after this time.

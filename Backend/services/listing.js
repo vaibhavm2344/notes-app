@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { ApiError } from "../middleware/errors.js";
 import Label from "../models/Label.js";
 import { ownLabels, visibleNotes } from "../policy.js";
+import { folderWithInside } from "./folders.js";
 
 // Turns the address parameters of GET /api/notes into database queries.
 
@@ -109,6 +110,14 @@ function readLabel(params) {
   return { labelIds: toId(value) };
 }
 
+async function readFolder(user, params) {
+  const value = readText(params, "folder");
+  if (value === undefined) return {};
+  if (!HEX_ID.test(value)) throw new ApiError(400, "Invalid folder ID");
+  const ids = await folderWithInside(user, value.toLowerCase());
+  return { folderId: { $in: ids.map(toId) } };
+}
+
 // Every word must appear in the title, the text, or the name of a label.
 async function readSearch(user, params) {
   const query = (readText(params, "q") ?? "").trim();
@@ -144,7 +153,7 @@ function readCursor(sort, value) {
 
 // Only what a card shows. The full text is loaded when a note is opened.
 const SUMMARY = {
-  title: 1, createdAt: 1, updatedAt: 1, __v: 1, pinned: 1, color: 1, labelIds: 1,
+  title: 1, createdAt: 1, updatedAt: 1, __v: 1, pinned: 1, color: 1, labelIds: 1, folderId: 1,
   archivedAt: 1, trashedAt: 1, purgeAt: 1, titleKey: 1, previewBody: 1, coverId: 1,
   // Only for notes from before previews were stored.
   body: { $cond: [{ $ifNull: ["$previewBody", false] }, null, "$body"] },
@@ -160,6 +169,7 @@ export async function readListQuery(user, params) {
     ...visibleNotes(user),
     ...VIEWS[view],
     ...readLabel(params),
+    ...(await readFolder(user, params)),
     ...readDates(params),
     ...(await readSearch(user, params)),
   };

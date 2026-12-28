@@ -6,6 +6,7 @@ import { requireUser } from "./middleware/auth.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
 import { checkOrigin, createLimiters, DEFAULT_LIMITS } from "./middleware/security.js";
 import { createAttachmentRouter } from "./routes/attachments.js";
+import folderRoutes from "./routes/folders.js";
 import labelRoutes from "./routes/labels.js";
 import { createNoteRouter } from "./routes/notes.js";
 import trashRoutes from "./routes/trash.js";
@@ -43,6 +44,7 @@ export function createApp({ allowedOrigins, clerk, trustProxy = 0, webhookSecret
   app.use("/api/notes", createNoteRouter({ trashDays }));
   app.use("/api/trash", trashRoutes);
   app.use("/api/labels", labelRoutes);
+  app.use("/api/folders", folderRoutes);
 
   app.use(notFound);
   app.use(errorHandler);

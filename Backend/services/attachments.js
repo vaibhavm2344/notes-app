@@ -3,6 +3,7 @@ import { ApiError } from "../middleware/errors.js";
 import Attachment from "../models/Attachment.js";
 import AttachmentData from "../models/AttachmentData.js";
 import Note from "../models/Note.js";
+import NoteVersion from "../models/NoteVersion.js";
 import { canOnAttachment, ownAttachments } from "../policy.js";
 import { audit } from "./audit.js";
 import { detectType, safeName } from "./fileType.js";
@@ -67,9 +68,11 @@ export async function markUse(before, after) {
   if (removed.length > 0) await setUnused(removed);
 }
 
+// A file is in use while a note, or a kept version of one, shows it.
 async function unusedOf(ids) {
-  const used = await Note.distinct("attachmentIds", { attachmentIds: { $in: ids } });
-  const inUse = new Set(used.map(String));
+  const filter = { attachmentIds: { $in: ids } };
+  const used = await Promise.all([Note, NoteVersion].map((model) => model.distinct("attachmentIds", filter)));
+  const inUse = new Set(used.flat().map(String));
   return ids.filter((id) => !inUse.has(String(id)));
 }
 
@@ -93,13 +96,25 @@ export async function removeAllFiles(userId) {
   await removeFiles(files.map((f) => f._id));
 }
 
-// Runs every hour. MongoDB empties the trash by itself and does not touch the
-// files, so this looks for files that no note uses any more.
+const lookup = (model, localField, foreignField, as) => ({
+  $lookup: { from: model.collection.name, localField, foreignField, as, pipeline: [{ $limit: 1 }, { $project: { _id: 1 } }] },
+});
+
+// Runs every hour. MongoDB empties the trash by itself and touches nothing
+// else, so this looks for history and files that no note uses any more.
 export async function cleanUp(now = Date.now()) {
+  const lostVersions = await NoteVersion.aggregate([
+    { $group: { _id: "$noteId" } },
+    lookup(Note, "_id", "_id", "note"),
+    { $match: { note: { $size: 0 } } },
+  ]);
+  if (lostVersions.length > 0) await NoteVersion.deleteMany({ noteId: { $in: lostVersions.map((v) => v._id) } });
+
   const orphans = await Attachment.aggregate([
     { $match: { unusedSince: null } },
-    { $lookup: { from: Note.collection.name, localField: "_id", foreignField: "attachmentIds", as: "notes", pipeline: [{ $limit: 1 }, { $project: { _id: 1 } }] } },
-    { $match: { notes: { $size: 0 } } },
+    lookup(Note, "_id", "attachmentIds", "notes"),
+    lookup(NoteVersion, "_id", "attachmentIds", "versions"),
+    { $match: { notes: { $size: 0 }, versions: { $size: 0 } } },
     { $project: { _id: 1 } },
   ]);
   if (orphans.length > 0) await setUnused(orphans.map((f) => f._id));

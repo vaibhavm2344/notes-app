@@ -53,6 +53,10 @@ export function ownLabels(user) {
   return { userId: user.id };
 }
 
+export function ownFolders(user) {
+  return { userId: user.id };
+}
+
 export function ownAttachments(user) {
   return { userId: user.id };
 }
