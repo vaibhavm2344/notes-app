@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -9,186 +10,195 @@ import DialogTitle from "@mui/material/DialogTitle";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { formatDate, lengthProblem, wasEdited } from "../notesView";
+import { useNoteDraft } from "../hooks/useNoteDraft";
+import { countText, formatDate, wasEdited } from "../notesView";
 import ConfirmDialog from "./ConfirmDialog";
 
-// Opens a note to read or edit. The parent gives it a new `key` for each note,
-// so the draft always starts from the saved text.
-function NoteDialog({ note, open, onClose, onSave, onDelete, onRestore }) {
+// Loaded when a note is first opened, because the editor is large.
+const RichTextEditor = lazy(() => import("../editor/RichTextEditor"));
+
+const STATUS_TEXT = {
+  saved: "Saved",
+  unsaved: "Not saved yet",
+  saving: "Saving…",
+  retrying: "Not saved. Trying again soon",
+  failed: "Not saved",
+  stopped: "Not saved",
+};
+
+const Loading = () => (
+  <Box role="status" aria-label="Opening the note" sx={{ display: "grid", placeItems: "center", minHeight: 280 }}>
+    <CircularProgress />
+  </Box>
+);
+
+function SaveProblem({ draft }) {
+  const { status, problem } = draft;
+  let severity = "error";
+  let message = problem || status.error?.message;
+  let choices = null;
+
+  if (!problem && status.error?.latest) {
+    severity = "warning";
+    message = `${message} Your changes are not saved yet.`;
+    choices = [
+      ["Save my version", draft.keepMine],
+      ["Use the other version", draft.takeOther],
+    ];
+  } else if (!problem && status.error?.isMissing) {
+    message = "This note no longer exists. Copy any text you need before closing.";
+  } else if (!problem && ["retrying", "failed"].includes(status.state)) {
+    choices = [["Save now", draft.flush]];
+  }
+  if (!message) return null;
+
+  return (
+    <Alert severity={severity} sx={{ mx: 3, mb: 1, flexShrink: 0 }}>
+      {message}
+      {choices && (
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
+          {choices.map(([label, run]) => (
+            <Button key={label} color="inherit" variant="outlined" size="small" onClick={() => run()}>
+              {label}
+            </Button>
+          ))}
+        </Box>
+      )}
+    </Alert>
+  );
+}
+
+// Opens a note to read or edit, or starts a new one when `noteId` is null.
+// The parent gives it a new `key` each time, so it always starts fresh.
+function NoteDialog({ noteId, labelIds = [], isTrashed = false, open, onClose, onSaved, onTrash, onRestore }) {
   const isPhone = useMediaQuery((theme) => theme.breakpoints.down("sm"));
-  // The saved version this draft is based on. Changes after a conflict.
-  const [base, setBase] = useState(note);
-  const [draft, setDraft] = useState({ title: note?.title ?? "", content: note?.content ?? "" });
-  const [isSaving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-  // What to do once the person agrees to lose their changes.
-  const [afterDiscard, setAfterDiscard] = useState(null);
-  const saving = useRef(false);
+  const draft = useNoteDraft({ noteId, labelIds, isReadOnly: isTrashed, onSaved });
+  const { load, note, status } = draft;
+  const [isClosing, setClosing] = useState(false);
+  const [isAsking, setAsking] = useState(false);
+  const isReady = load.state === "ready";
+  const isUntouchedNew = !note && draft.isBlank;
 
-  const isDirty = Boolean(base) && (draft.title !== base.title || draft.content !== base.content);
-  const isTrashed = Boolean(note?.trashed_at);
-  const isEmpty = !draft.title.trim() && !draft.content.trim();
-  const tooLong = lengthProblem(draft);
-  const latest = error?.latest;
-
-  // Lets the browser warn before the tab closes with unsaved changes.
-  useEffect(() => {
-    if (!open || !isDirty) return undefined;
-    const warn = (event) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [open, isDirty]);
-
-  if (!note) return null;
-
-  function handleChange(event) {
-    const { name, value } = event.target;
-    setDraft((prev) => ({ ...prev, [name]: value }));
+  // Saves what is left first, and asks only if that is not possible.
+  async function requestClose() {
+    if (isClosing) return;
+    if (!isReady || isUntouchedNew) return onClose();
+    setClosing(true);
+    const isSaved = await draft.flush();
+    setClosing(false);
+    if (isSaved) onClose();
+    else setAsking(true);
   }
 
-  async function save(revision) {
-    if (saving.current || isEmpty || tooLong) return;
-    saving.current = true;
-    setSaving(true);
-    setError(null);
-    try {
-      await onSave({ id: note.id, ...draft, revision });
-    } catch (err) {
-      setError(err);
-    } finally {
-      saving.current = false;
-      setSaving(false);
-    }
-  }
-
-  function handleSubmit(event) {
-    event.preventDefault();
-    if (isDirty && !latest) save(base.revision);
+  async function moveToTrash() {
+    setClosing(true);
+    await draft.flush(); // So that restoring brings back the newest text.
+    setClosing(false);
+    onTrash(note);
   }
 
   function handleKeyDown(event) {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) handleSubmit(event);
+    if (!(event.ctrlKey || event.metaKey)) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      requestClose();
+    } else if (event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      draft.flush();
+    }
   }
 
-  // Runs an action that would lose unsaved changes, asking first if needed.
-  function leave(action) {
-    if (isSaving) return;
-    if (isDirty) setAfterDiscard(() => action);
-    else action();
-  }
+  let heading = noteId ? "Edit note" : "New note";
+  if (isTrashed) heading = "Note in the trash";
 
-  const requestClose = () => leave(onClose);
-
-  function loadLatest() {
-    setBase(latest);
-    setDraft({ title: latest.title, content: latest.content });
-    setError(null);
-  }
+  let saveText = STATUS_TEXT[status.state];
+  if (!note && status.state === "saved") saveText = "";
+  if (note && draft.isBlank && status.state !== "saved") saveText = "Not saved: a note needs some text";
 
   return (
     <>
       <Dialog
         open={open}
         onClose={requestClose}
+        onKeyDownCapture={handleKeyDown}
         fullWidth
         maxWidth="md"
         fullScreen={isPhone}
         aria-labelledby="edit-title"
         slotProps={{ paper: { sx: { borderTop: "10px solid", borderTopColor: "pad.main" } } }}
       >
-        {/* Fills the dialog, so long notes scroll while the buttons stay put. */}
-        <Box
-          component="form"
-          noValidate
-          onSubmit={handleSubmit}
-          sx={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0 }}
+        <DialogTitle
+          id="edit-title"
+          component="div"
+          sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 2 }}
         >
-          <DialogTitle id="edit-title" sx={{ fontSize: "1.375rem", fontWeight: 700 }}>
-            {isTrashed ? "Note in the trash" : "Edit note"}
-          </DialogTitle>
-          <DialogContent>
-            <TextField
-              fullWidth
-              margin="dense"
-              name="title"
-              label="Title"
-              value={draft.title}
-              onChange={handleChange}
-              slotProps={{ htmlInput: { readOnly: isSaving || isTrashed }, input: { sx: { fontWeight: 700 } } }}
-            />
-            <TextField
-              fullWidth
-              multiline
-              minRows={8}
-              margin="normal"
-              name="content"
-              label="Note"
-              value={draft.content}
-              onChange={handleChange}
-              onKeyDown={handleKeyDown}
-              slotProps={{ htmlInput: { readOnly: isSaving || isTrashed } }}
-            />
-            <Typography variant="body2" color="text.secondary">
-              Created {formatDate(base.created_at)}
-              {wasEdited(base) && `, last edited ${formatDate(base.updated_at)}`}
+          <Typography component="h2" sx={{ fontSize: "1.375rem", fontWeight: 700 }}>{heading}</Typography>
+          {!isTrashed && isReady && (
+            <Typography component="span" variant="body2" color="text.secondary" data-testid="save-status">
+              {saveText}
             </Typography>
-          </DialogContent>
-          {tooLong && (
-            <Alert severity="error" sx={{ mx: 3, mb: 1, flexShrink: 0 }}>
-              {tooLong}
+          )}
+        </DialogTitle>
+        <DialogContent>
+          {load.state === "loading" && <Loading />}
+          {load.state === "error" && (
+            <Alert
+              severity="error"
+              action={<Button color="inherit" size="small" onClick={draft.reopen}>Try again</Button>}
+            >
+              {load.error}
             </Alert>
           )}
-          {error && (
-            <Alert severity={latest ? "warning" : "error"} sx={{ mx: 3, mb: 1, flexShrink: 0 }}>
-              {error.message}
-              {latest && (
-                <>
-                  {" Your changes are not saved yet."}
-                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
-                    <Button color="inherit" variant="outlined" size="small" onClick={() => save(latest.revision)}>
-                      Save my version
-                    </Button>
-                    <Button color="inherit" variant="outlined" size="small" onClick={loadLatest}>
-                      Use the other version
-                    </Button>
-                  </Box>
-                </>
-              )}
-            </Alert>
+          {isReady && (
+            <Suspense fallback={<Loading />}>
+              <TextField
+                fullWidth
+                margin="dense"
+                label="Title"
+                value={draft.current.title}
+                onChange={(event) => draft.setTitle(event.target.value)}
+                sx={{ mb: 2 }}
+                slotProps={{ htmlInput: { readOnly: isTrashed }, input: { sx: { fontWeight: 700 } } }}
+              />
+              <RichTextEditor
+                key={draft.initial.key}
+                initialBody={draft.initial.body}
+                isReadOnly={isTrashed}
+                autoFocus={!noteId}
+                onChange={draft.setBody}
+              />
+              <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", columnGap: 2, mt: 1 }}>
+                <Typography variant="body2" color="text.secondary">
+                  {note && `Created ${formatDate(note.created_at)}`}
+                  {note && wasEdited(note) && `, last edited ${formatDate(note.updated_at)}`}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">{countText(draft.current)}</Typography>
+              </Box>
+            </Suspense>
           )}
-          <DialogActions sx={{ px: 3, pb: 2 }}>
-            {isTrashed ? (
-              <Button color="inherit" sx={{ mr: "auto" }} onClick={() => onRestore(note)}>
-                Restore
-              </Button>
-            ) : (
-              <Button color="error" sx={{ mr: "auto" }} onClick={() => leave(() => onDelete(note))} disabled={isSaving}>
-                Delete
-              </Button>
-            )}
-            <Button color="inherit" onClick={requestClose} disabled={isSaving}>
-              {isDirty ? "Cancel" : "Close"}
-            </Button>
-            {!isTrashed && (
-              <Button
-                type="submit"
-                variant="contained"
-                disabled={!isDirty || isEmpty || Boolean(tooLong) || isSaving || Boolean(latest)}
-              >
-                {isSaving ? "Saving…" : "Save changes"}
-              </Button>
-            )}
-          </DialogActions>
-        </Box>
+        </DialogContent>
+        {isReady && !isTrashed && <SaveProblem draft={draft} />}
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          {note && isTrashed && (
+            <Button color="inherit" sx={{ mr: "auto" }} onClick={() => onRestore(note)}>Restore</Button>
+          )}
+          {note && !isTrashed && (
+            <Button color="error" sx={{ mr: "auto" }} onClick={moveToTrash} disabled={isClosing}>Delete</Button>
+          )}
+          <Button variant="contained" onClick={requestClose} disabled={isClosing}>
+            {isClosing ? "Saving…" : "Done"}
+          </Button>
+        </DialogActions>
       </Dialog>
       <ConfirmDialog
-        open={open && afterDiscard !== null}
-        title="Discard your changes?"
-        text="The changes you made to this note have not been saved."
+        open={open && isAsking}
+        title="Close without saving?"
+        text="Your last changes to this note have not been saved."
         cancelLabel="Keep editing"
-        confirmLabel="Discard changes"
-        onCancel={() => setAfterDiscard(null)}
-        onConfirm={() => afterDiscard()}
+        confirmLabel="Close without saving"
+        onCancel={() => setAsking(false)}
+        onConfirm={onClose}
       />
     </>
   );

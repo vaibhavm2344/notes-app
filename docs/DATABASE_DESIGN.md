@@ -9,7 +9,10 @@ MongoDB, through Mongoose. Models are in `Backend/models`.
 | Field | Notes |
 |---|---|
 | `userId` | Owner's Clerk ID. Set by the server only |
-| `title`, `content` | Up to 300 and 50,000 characters |
+| `title` | Up to 300 characters |
+| `body` | Formatted text as a tree, up to 50,000 typed characters. `null` in notes from before the editor |
+| `content` | The same text without formatting, for search and previews |
+| `clientKey` | Random key from the client, so a repeated request makes one note |
 | `createdAt`, `updatedAt` | Set automatically |
 | `__v` | Revision number, raised by each edit |
 | `pinned`, `color`, `labelIds` | How the note is organized |
@@ -19,6 +22,10 @@ MongoDB, through Mongoose. Models are in `Backend/models`.
 Index: `userId, createdAt (newest first), _id`. It matches the list query, so nothing is sorted in memory.
 
 Expiry index: `purgeAt`. MongoDB checks it about once a minute and skips notes where the field is empty or missing.
+
+Unique index: `userId, clientKey`, only for notes that have a key.
+
+Search looks through one person's notes only, found by the first index. It matches parts of words, which MongoDB's text index cannot do. With many thousands of long notes per person, a search service would be faster.
 
 **labels**
 
@@ -49,9 +56,11 @@ Actions: `user.created`, `user.deleted`, `note.deleted`, `trash.emptied`, and `n
 
 ## Phase 4 migration
 
-Nothing needs converting. Older notes lack the new fields, which means the same as "not pinned, no color, not archived, not in the trash". Starting the server adds the `labels` collection and the `purgeAt` index.
+Nothing needs converting. A plain-text note gets a `body` when it is next edited; just opening it changes nothing. Older notes lack the new fields, which means the same as "not pinned, no color, not archived, not in the trash". Starting the server adds the `labels` collection and the `purgeAt` index.
 
-**Rollback:** Phase 2 code ignores the new fields, so archived and trashed notes appear in the main list again. First drop the index `purgeAt_1`, or MongoDB keeps deleting trashed notes when their time is up.
+**Rollback to the first half of Phase 4:** notes still show, as plain text from `content`. Editing one there leaves an outdated `body` behind, so clear `body` on such notes before moving forward again.
+
+**Rollback to Phase 2:** that code ignores the new fields, so archived and trashed notes appear in the main list again. First drop the index `purgeAt_1`, or MongoDB keeps deleting trashed notes when their time is up.
 
 ## Phase 2 migration
 

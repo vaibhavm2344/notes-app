@@ -1,14 +1,20 @@
 // Turns any failure into an Error whose message can be shown to the user.
+const TIMEOUT_MS = 20_000;
+
+// Marks failures that may pass by themselves, so autosave can try again.
+const temporary = (message) => Object.assign(new Error(message), { isTemporary: true });
+
 async function request(path, { method = "GET", body } = {}, action) {
   let res;
   try {
     res = await fetch(path, {
       method,
       credentials: "include",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
   } catch {
-    throw new Error(`Could not ${action}. Check your connection and try again.`);
+    throw temporary(`Could not ${action}. Check your connection and try again.`);
   }
   if (res.ok) return res;
 
@@ -19,6 +25,7 @@ async function request(path, { method = "GET", body } = {}, action) {
       if (note) {
         throw Object.assign(new Error("This note was changed somewhere else after you opened it."), {
           latest: note,
+          isFinal: true,
         });
       }
       throw new Error(error ? `Could not ${action}. ${error}.` : `Could not ${action}. Please try again.`);
@@ -30,37 +37,35 @@ async function request(path, { method = "GET", body } = {}, action) {
     case 404:
       throw Object.assign(new Error("This no longer exists. It may have been deleted."), {
         isMissing: true,
+        isFinal: true,
       });
     case 413:
       throw new Error("This note is too large to save.");
     case 429:
-      throw new Error("Too many requests. Wait a minute, then try again.");
+      throw temporary("Too many requests. Wait a minute, then try again.");
     default:
-      throw new Error(`Could not ${action}. Please try again.`);
+      throw temporary(`Could not ${action}. Please try again.`);
   }
 }
 
 const json = async (...args) => (await request(...args)).json();
 
-// Loads every page, because search and sorting run in the browser for now.
-export async function getNotes(view) {
-  const notes = [];
-  let cursor = null;
-  do {
-    const query = new URLSearchParams({ view, limit: "100", ...(cursor && { cursor }) });
-    const page = await json(`/api/notes?${query}`, {}, "load your notes");
-    notes.push(...page.notes);
-    cursor = page.nextCursor;
-  } while (cursor);
-  return notes;
+// `query` may hold view, label, q, sort, from, to and cursor. Empty ones are
+// left out. Cards get a preview; `getNote` loads the full text.
+export function getNotes(query) {
+  const filled = Object.entries(query).filter(([, value]) => value);
+  return json(`/api/notes?${new URLSearchParams(filled)}`, {}, "load your notes");
 }
 
+export const getNote = (id) => json(`/api/notes/${id}`, {}, "open the note");
+
+// `clientKey` lets a repeated request find the note the first one made.
 export const createNote = (note) => json("/api/notes", { method: "POST", body: note }, "save the note");
 
 // Needs the revision that was loaded, so a newer version is never overwritten.
 // If there is one, the error carries it as `latest`.
-export const updateNote = ({ id, title, content, revision }) =>
-  json(`/api/notes/${id}`, { method: "PUT", body: { title, content, revision } }, "save your changes");
+export const updateNote = ({ id, title, body, revision }) =>
+  json(`/api/notes/${id}`, { method: "PUT", body: { title, body, revision } }, "save your changes");
 
 // `change` may hold pinned, archived, color and labelIds.
 export const organizeNote = (id, change) =>

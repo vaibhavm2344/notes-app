@@ -6,9 +6,10 @@ All paths start with `/api` and use JSON. The browser sends Clerk's session cook
 
 | Method and path | Does | Success |
 |---|---|---|
-| `GET /api/notes?view=active&limit=50&cursor=…` | Lists your notes, newest first. `view` is `active`, `archive` or `trash` | 200, `{ notes, nextCursor }` |
-| `POST /api/notes` | Creates a note from `title`, `content` and, if wanted, `labelIds` | 200, the note |
-| `PUT /api/notes/:id` | Replaces `title` and `content`; needs `revision` | 200, the note |
+| `GET /api/notes` | Lists, searches and filters your notes. See below | 200, `{ notes, nextCursor, total }` |
+| `GET /api/notes/:id` | Opens one note with its full text | 200, the note |
+| `POST /api/notes` | Creates a note from `title`, `body` and, if wanted, `labelIds` and `clientKey` | 200, the note |
+| `PUT /api/notes/:id` | Replaces `title` and `body`; needs `revision` | 200, the note |
 | `PATCH /api/notes/:id` | Changes any of `pinned`, `archived`, `color`, `labelIds` | 200, the note |
 | `POST /api/notes/:id/trash` | Moves the note to the trash | 200, the note |
 | `POST /api/notes/:id/restore` | Puts it back where it was | 200, the note |
@@ -21,7 +22,9 @@ A note looks like this:
 {
   "id": "6b327d278658842a27559cc9",
   "title": "Groceries",
+  "body": { "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Milk" }] }] },
   "content": "Milk",
+  "preview": "Milk",
   "created_at": "2026-12-28T15:15:51.550Z",
   "updated_at": "2026-12-28T15:20:02.101Z",
   "revision": 1,
@@ -35,12 +38,28 @@ A note looks like this:
 ```
 
 - **Limits:** title 300 characters, content 50,000. At least one must contain text. Other fields in the body are ignored.
-- **Paging:** `limit` is 1 to 100. Send `nextCursor` back as `cursor` for the next page; `null` means there are no more.
+- **Text:** `body` is formatted text as a tree of nodes, the format Tiptap uses. HTML is never accepted. The server rebuilds the tree from the allowed list in `services/richText.js` and answers 400 to anything else. `content` is the same text without formatting, made by the server. Plain text can be sent as `content` instead of `body`.
+- **Lists** leave out `body` and `content` and give a `preview` of up to 600 characters.
+- **Sending twice:** a new note may carry a `clientKey`, a random UUID. If the same key is sent again, the first note comes back with `repeated: true` and no second one is made.
 - **Editing:** send the `revision` you loaded. If the note has changed since, you get 409 with the current version as `note`, and nothing is overwritten.
 
 - **Organizing:** `PATCH` does not change the revision or the edited date, so it never conflicts with someone typing. Pinning takes a note out of the archive, and archiving unpins it.
 - **Trash:** a note in the trash cannot be edited until it is restored. It is deleted for good at `purge_at`.
 - **Colors:** `none`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`, `gray`.
+
+### List parameters
+
+| Parameter | Meaning |
+|---|---|
+| `view` | `active` (default), `archive`, `all` (both of these) or `trash` |
+| `q` | Words to find, up to 10. Each must appear in the title, the text or a label's name |
+| `label` | Only notes with this label ID |
+| `from`, `to` | Created at or after, and before. Full date and time with a time zone |
+| `sort` | `newest` (default), `oldest`, `edited` or `title` |
+| `limit` | 1 to 100, default 50 |
+| `cursor` | `nextCursor` from the page before, with the other parameters unchanged |
+
+`total` comes with the first page only. In the `active` view, the first page also holds every pinned note, in addition to `limit`. Up to 50 notes can be pinned.
 
 ## Labels
 
@@ -68,7 +87,7 @@ Every error is `{ "error": "message" }`, with no internal details.
 | 403 | The account is suspended, or the request came from an unknown website |
 | 404 | No such note, or it is not yours |
 | 409 | The note changed after you loaded it, or the label name is taken |
-| 413 | The request is larger than 400 KB |
+| 413 | The request is larger than 2 MB |
 | 429 | Too many requests |
 
 ## Rate limits, per minute

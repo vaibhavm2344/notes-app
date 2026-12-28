@@ -5,31 +5,35 @@ export const SORTS = {
   title: "Title A to Z",
 };
 
-const time = (note) => new Date(note.created_at).getTime() || 0;
-
-const editedTime = (note) => new Date(note.updated_at ?? note.created_at).getTime() || 0;
+const time = (value) => new Date(value).getTime() || 0;
+const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 export const wasEdited = (note) => note.revision > 0;
 
+// The same key as the server uses: capitals A to Z are ignored.
+const titleKey = (note) => note.title.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+
+// These match the order the server pages in, so a changed note can be put in
+// its place without loading the list again.
 const COMPARE = {
-  newest: (a, b) => time(b) - time(a),
-  oldest: (a, b) => time(a) - time(b),
-  edited: (a, b) => editedTime(b) - editedTime(a),
-  // Untitled notes go last.
+  newest: (a, b) => time(b.created_at) - time(a.created_at) || compare(b.id, a.id),
+  oldest: (a, b) => time(a.created_at) - time(b.created_at) || compare(a.id, b.id),
+  edited: (a, b) => time(b.updated_at) - time(a.updated_at) || compare(b.id, a.id),
   title: (a, b) =>
-    !a.title.trim() - !b.title.trim() ||
-    a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }),
+    !titleKey(a) - !titleKey(b) || compare(titleKey(a), titleKey(b)) || compare(a.id, b.id),
 };
 
-// Every word typed must appear somewhere in the title or content.
-export function selectNotes(notes, query, sort) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return notes
-    .filter((note) => {
-      const text = `${note.title}\n${note.content}`.toLowerCase();
-      return words.every((word) => text.includes(word));
-    })
-    .sort(COMPARE[sort]);
+export const sortNotes = (notes, sort) => notes.toSorted(COMPARE[sort]);
+
+// Turns the days picked in the filter into exact times in this time zone.
+// `to` is included, so the range ends when the next day starts.
+export function dayRange({ from, to }) {
+  const start = (day, offset) => {
+    const [year, month, date] = day.split("-").map(Number);
+    const value = new Date(year, month - 1, date + offset);
+    return Number.isNaN(value.getTime()) ? "" : value.toISOString();
+  };
+  return { from: from ? start(from, 0) : "", to: to ? start(to, 1) : "" };
 }
 
 // The server refuses longer text. These match Backend/models/Note.js.
@@ -37,12 +41,18 @@ const TITLE_MAX = 300;
 const CONTENT_MAX = 50_000;
 
 // Says which part is too long, or returns "" when the note fits.
-export function lengthProblem({ title, content }) {
-  const tooLong = (name, length, max) =>
-    `The ${name} is ${(length - max).toLocaleString()} characters over the limit of ${max.toLocaleString()}.`;
+export function lengthProblem({ title, length }) {
+  const tooLong = (name, size, max) =>
+    `The ${name} is ${(size - max).toLocaleString()} characters over the limit of ${max.toLocaleString()}.`;
   if (title.length > TITLE_MAX) return tooLong("title", title.length, TITLE_MAX);
-  if (content.length > CONTENT_MAX) return tooLong("note", content.length, CONTENT_MAX);
+  if (length > CONTENT_MAX) return tooLong("note", length, CONTENT_MAX);
   return "";
+}
+
+export function countText({ text, length }) {
+  const words = text.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}'’_-]*/gu)?.length ?? 0;
+  const count = (n, name) => `${n.toLocaleString()} ${name}${n === 1 ? "" : "s"}`;
+  return `${count(words, "word")}, ${count(length, "character")}`;
 }
 
 export function timeLeft(purgeAt) {

@@ -1,12 +1,25 @@
 import React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import AppRoutes from "../components/AppRoutes";
 import theme from "../theme";
+import { bodyFromText, measure } from "../editor/content";
 import { makeNote, startFakeServer } from "./fakeServer";
+
+// The real editor needs a real browser. This one keeps the text only.
+vi.mock("../editor/RichTextEditor", () => ({
+  default: ({ initialBody, isReadOnly, onChange }) => (
+    <textarea
+      aria-label="Note"
+      defaultValue={measure(initialBody).text}
+      readOnly={isReadOnly}
+      onChange={(event) => onChange(bodyFromText(event.target.value))}
+    />
+  ),
+}));
 
 const signOut = vi.fn();
 vi.mock("@clerk/react", () => ({
@@ -33,6 +46,8 @@ function open(data = {}, { path = "/", before } = {}) {
   return { server, user: userEvent.setup() };
 }
 
+afterEach(() => vi.useRealTimers());
+
 const button = (name, scope = screen) => scope.getByRole("button", { name });
 const findButton = (name) => screen.findByRole("button", { name });
 const goTo = (user, name) => user.click(screen.getByRole("link", { name }));
@@ -55,20 +70,18 @@ test("shows a loading state, then the notes, newest first", async () => {
   expect(screen.getByText("2 notes")).toBeInTheDocument();
 });
 
-test("loads every page", async () => {
-  const { server } = open({ notes: [first, second], pageSize: 1 });
+test("loads the next page on request, and keeps the first if that fails", async () => {
+  const { server, user } = open({ notes: [first, second], pageSize: 1 });
   await findButton("First");
-  expect(cards()).toHaveLength(2);
-  expect(server.calls.filter((c) => c.path.startsWith("/api/notes")).map((c) => c.path)).toEqual([
-    "/api/notes?view=active&limit=100",
-    "/api/notes?view=active&limit=100&cursor=1",
-  ]);
-});
-
-test("if a later page fails, shows an error rather than part of the list", async () => {
-  open({ notes: [first, second], pageSize: 1 }, { before: (s) => s.failNext("GET", "/api/notes?view=active&limit=100&cursor", 429) });
+  expect(cards()).toEqual(["First"]);
+  expect(screen.getByText("2 notes")).toBeInTheDocument();
+  server.failNext("GET", "/api/notes", 429);
+  await user.click(button("Show more notes"));
   expect(await screen.findByRole("alert")).toHaveTextContent("Too many requests");
-  expect(screen.queryByRole("button", { name: "First" })).not.toBeInTheDocument();
+  expect(cards()).toEqual(["First"]);
+  await user.click(button("Show more notes"));
+  await waitFor(() => expect(cards()).toEqual(["Another", "First"]));
+  expect(screen.queryByRole("button", { name: "Show more notes" })).not.toBeInTheDocument();
 });
 
 test("a failed load shows an error, not an empty account, and can be retried", async () => {
@@ -101,18 +114,37 @@ test("each view has its own empty state", async () => {
 
 // ---------- Finding notes ----------
 
-test("searches titles and text, and recovers from no results", async () => {
-  const { user } = open({ notes: [first, second] });
+test("searches on the server once typing pauses, and recovers from no results", async () => {
+  const { server, user } = open({ notes: [first, second] });
   await findButton("First");
   const search = screen.getByRole("textbox", { name: "Search notes" });
-  await user.type(search, "BANK call");
-  expect(cards()).toEqual(["Another"]);
-  expect(screen.getByText("1 of 2 notes")).toBeInTheDocument();
+  await user.type(search, "bank");
+  await waitFor(() => expect(cards()).toEqual(["Another"]));
+  expect(screen.getByText("1 note found")).toBeInTheDocument();
+  expect(server.calls.filter((c) => c.path.includes("q=")).map((c) => c.path)).toEqual([
+    "/api/notes?view=active&q=bank&sort=newest",
+  ]);
   await user.clear(search);
   await user.type(search, "zebra");
-  expect(screen.getByText("Nothing matches “zebra”")).toBeInTheDocument();
-  await user.click(screen.getAllByRole("button", { name: "Clear search" }).at(-1));
-  expect(cards()).toHaveLength(2);
+  expect(await screen.findByText("Nothing matches “zebra”")).toBeInTheDocument();
+  await user.click(button("Show all notes"));
+  await waitFor(() => expect(cards()).toHaveLength(2));
+});
+
+test("filters by date and can include the archive", async () => {
+  const { user } = open({ notes: [first, second, { ...first, id: "3", title: "Old", archived: true }] });
+  await findButton("First");
+  await user.click(button("Filter"));
+  const filter = within(await screen.findByRole("dialog", { name: "Filter notes" }));
+  await user.click(filter.getByRole("checkbox", { name: "Include archived notes" }));
+  fireEvent.change(filter.getByLabelText("Created up to"), { target: { value: "2026-01-03" } });
+  await user.click(button("Done", filter));
+  await waitFor(() => expect(cards().sort()).toEqual(["First", "Old"]));
+  expect(screen.getByText(/^Archived\. /)).toBeInTheDocument();
+  await user.click(button("Filter (2)"));
+  await user.click(await findButton("Clear filters"));
+  await user.click(await findButton("Done"));
+  await waitFor(() => expect(cards()).toEqual(["Another", "First"]));
 });
 
 test("remembers the chosen layout and order", async () => {
@@ -128,107 +160,187 @@ test("remembers the chosen layout and order", async () => {
 
 // ---------- Editing ----------
 
-async function openNote(before) {
-  const app = open({ notes: [first] }, { before });
-  await app.user.click(await findButton("First"));
-  const dialog = within(await screen.findByRole("dialog", { name: "Edit note" }));
-  return { ...app, dialog, title: dialog.getByLabelText("Title"), content: dialog.getByLabelText("Note") };
+const editorGone = () => waitFor(() => expect(screen.queryByLabelText("Title")).not.toBeInTheDocument());
+const status = () => screen.getByTestId("save-status").textContent;
+
+async function openNote({ data = first, before } = {}) {
+  const app = open({ notes: [data] }, { before });
+  await app.user.click(await findButton(data.title));
+  await screen.findByLabelText("Note");
+  return { ...app, title: screen.getByLabelText("Title"), content: screen.getByLabelText("Note") };
 }
 
-const dialogGone = () =>
-  waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit note" })).not.toBeInTheDocument());
-
-test("opens a note, and closes at once when nothing changed", async () => {
-  const { user, dialog, title, content } = await openNote();
+test("looking at a note saves nothing", async () => {
+  const { server, user, title, content } = await openNote();
   expect(title).toHaveValue("First");
   expect(content).toHaveValue("Buy milk");
-  expect(button("Save changes", dialog)).toBeDisabled();
-  await user.click(button("Close", dialog));
-  await dialogGone();
+  await user.click(button("Done"));
+  await editorGone();
+  expect(server.writes()).toEqual([]);
 });
 
 test("the edit button opens the editor", async () => {
   const { user } = open({ notes: [first] });
   await user.click(await findButton("Edit note: First"));
-  expect(within(await screen.findByRole("dialog")).getByLabelText("Title")).toHaveValue("First");
+  expect(await screen.findByLabelText("Title")).toHaveValue("First");
 });
 
-test("saves an edit and updates the card", async () => {
-  const { server, user, dialog, title } = await openNote();
-  await user.type(title, ", revised");
-  await user.click(button("Save changes", dialog));
-  await dialogGone();
-  expect(cards()).toEqual(["First, revised"]);
-  expect(screen.getByText(/^Edited /)).toBeInTheDocument();
+test("saves by itself after a pause, and updates the card", async () => {
+  const { server, user, content } = await openNote();
+  await user.type(content, " and tea");
+  expect(status()).toBe("Not saved yet");
+  await waitFor(() => expect(status()).toBe("Saved"), { timeout: 3000 });
   expect(server.writes()).toEqual([
-    { method: "PUT", path: "/api/notes/1", body: { title: "First, revised", content: "Buy milk", revision: 0 } },
+    { method: "PUT", path: "/api/notes/1", body: { title: "First", body: bodyFromText("Buy milk and tea"), revision: 0 } },
   ]);
+  await user.click(button("Done"));
+  await editorGone();
+  expect(screen.getByText("Buy milk and tea")).toBeInTheDocument();
+  expect(screen.getByText(/^Edited /)).toBeInTheDocument();
 });
 
-test("a failed edit keeps the text and can be saved again", async () => {
-  const { user, dialog, content } = await openNote((s) => s.failNext("PUT", "/api/notes", 500));
-  await user.type(content, "!");
-  await user.click(button("Save changes", dialog));
-  expect(await dialog.findByRole("alert")).toHaveTextContent("Could not save your changes");
-  expect(content).toHaveValue("Buy milk!");
-  await user.click(button("Save changes", dialog));
-  await dialogGone();
-});
-
-test("a note cannot be edited down to nothing", async () => {
-  const { user, dialog, title, content } = await openNote();
-  await user.clear(title);
-  await user.clear(content);
-  expect(button("Save changes", dialog)).toBeDisabled();
-});
-
-test("asks before discarding changes", async () => {
+test("Done saves at once and closes", async () => {
   const { server, user, title } = await openNote();
-  await user.type(title, "x");
-  await user.keyboard("{Escape}");
+  await user.type(title, "!");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(server.db.notes[0].title).toBe("First!");
+});
+
+test("a new note is created once and then updated", async () => {
+  const { server, user } = open();
+  await user.click(await findButton("Write a note"));
+  await user.type(await screen.findByLabelText("Note"), "Milk");
+  await waitFor(() => expect(status()).toBe("Saved"), { timeout: 3000 });
+  await user.type(screen.getByLabelText("Title"), "Shop");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(server.writes().map((c) => c.method)).toEqual(["POST", "PUT"]);
+  expect(cards()).toEqual(["Shop"]);
+});
+
+test("a new note left empty is not created", async () => {
+  const { server, user } = open();
+  await user.click(await findButton("Write a note"));
+  await screen.findByLabelText("Note");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(server.writes()).toEqual([]);
+});
+
+test("if saving fails, says so, keeps the text and lets you save again", async () => {
+  const { server, user, content } = await openNote({ before: (s) => s.failNext("PUT", "/api/notes", "offline") });
+  await user.type(content, "!");
+  expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("Check your connection");
+  expect(status()).toBe("Not saved. Trying again soon");
+  await user.click(button("Save now"));
+  await waitFor(() => expect(status()).toBe("Saved"));
+  expect(content).toHaveValue("Buy milk!");
+  expect(server.db.notes[0].preview).toBe("Buy milk!");
+});
+
+test("closing while saving fails asks first", async () => {
+  const { server, user, content } = await openNote();
+  server.failNext("PUT", "/api/notes", 500);
+  server.failNext("PUT", "/api/notes", 500);
+  await user.type(content, "!");
+  await user.click(button("Done"));
   await user.click(await findButton("Keep editing"));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-  expect(title).toHaveValue("Firstx");
-  await user.keyboard("{Escape}");
-  await user.click(await findButton("Discard changes"));
-  await dialogGone();
-  await waitFor(() => expect(cards()).toEqual(["First"]));
-  expect(server.writes()).toEqual([]);
+  expect(content).toHaveValue("Buy milk!");
+  await user.click(button("Done"));
+  await user.click(await findButton("Close without saving"));
+  await editorGone();
 });
 
-test("deleting from the editor also asks about unsaved changes", async () => {
-  const { server, user, dialog, title } = await openNote();
-  await user.type(title, "x");
-  await user.click(button("Delete", dialog));
-  expect(server.writes()).toEqual([]);
-  await user.click(await findButton("Discard changes"));
-  expect(await screen.findByText("Note moved to the trash")).toBeInTheDocument();
+test("if the answer to a save is lost, the retry does not look like a conflict", async () => {
+  const { server, user, content } = await openNote({ before: (s) => s.failNext("PUT", "/api/notes", "lost answer") });
+  await user.type(content, "!");
+  await screen.findByRole("alert", {}, { timeout: 3000 });
+  await user.type(content, "?");
+  await waitFor(() => expect(status()).toBe("Saved"), { timeout: 3000 });
+  expect(screen.queryByText(/changed somewhere else/)).not.toBeInTheDocument();
+  expect(server.db.notes[0].preview).toBe("Buy milk!?");
 });
 
-const latest = { ...first, title: "Changed elsewhere", revision: 4 };
-const conflict = (s) =>
-  s.failNext("PUT", "/api/notes", { status: 409, body: { error: "Note has changed", note: latest } });
+test("if the answer to creating a note is lost, there is still only one note", async () => {
+  const { server, user } = open({}, { before: (s) => s.failNext("POST", "/api/notes", "lost answer") });
+  await user.click(await findButton("Write a note"));
+  await user.type(await screen.findByLabelText("Note"), "Milk");
+  await screen.findByRole("alert", {}, { timeout: 3000 });
+  await user.type(screen.getByLabelText("Note"), " and tea");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(server.db.notes.map((n) => n.preview)).toEqual(["Milk and tea"]);
+});
 
-test("on a conflict, can save over the other version", async () => {
-  const { server, user, dialog, title } = await openNote(conflict);
-  await user.type(title, "x");
-  await user.click(button("Save changes", dialog));
-  expect(await dialog.findByRole("alert")).toHaveTextContent("changed somewhere else");
-  expect(title).toHaveValue("Firstx");
-  await user.click(button("Save my version", dialog));
-  await dialogGone();
-  expect(server.writes().at(-1).body).toMatchObject({ title: "Firstx", revision: 4 });
+test("clearing a note does not save it empty", async () => {
+  const { server, user, title, content } = await openNote();
+  await user.clear(title);
+  await user.clear(content);
+  expect(status()).toBe("Not saved: a note needs some text");
+  await user.click(button("Done"));
+  await user.click(await findButton("Close without saving"));
+  await editorGone();
+  expect(server.db.notes[0].title).toBe("First");
+});
+
+test("text over the limit is kept and explained", async () => {
+  const { user, title } = await openNote();
+  await user.clear(title);
+  await user.click(title);
+  await user.paste("x".repeat(312));
+  expect(screen.getByRole("alert")).toHaveTextContent("12 characters over the limit of 300");
+  expect(title.value).toHaveLength(312);
+});
+
+test("if a note cannot be opened, explains and tries again", async () => {
+  const { server, user } = open({ notes: [first] });
+  await findButton("First");
+  server.failNext("GET", "/api/notes/1", 500);
+  await user.click(button("First"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not open the note");
+  await user.click(button("Try again"));
+  expect(await screen.findByLabelText("Title")).toHaveValue("First");
+});
+
+// Someone changes the note elsewhere while it is open here.
+async function openConflict() {
+  const app = await openNote();
+  Object.assign(app.server.db.notes[0], { title: "Changed elsewhere", body: bodyFromText("Their text"), revision: 4 });
+  await app.user.type(app.title, "x");
+  expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("changed somewhere else");
+  return app;
+}
+
+test("on a conflict, saves nothing until you choose your version", async () => {
+  const { server, user, title } = await openConflict();
+  await user.type(title, "y");
+  expect(server.writes()).toHaveLength(1);
+  expect(server.db.notes[0].title).toBe("Changed elsewhere");
+  await user.click(button("Save my version"));
+  await waitFor(() => expect(status()).toBe("Saved"));
+  expect(server.db.notes[0]).toMatchObject({ title: "Firstxy", revision: 5 });
 });
 
 test("on a conflict, can switch to the other version", async () => {
-  const { user, dialog, title } = await openNote(conflict);
-  await user.type(title, "x");
-  await user.click(button("Save changes", dialog));
-  await user.click(await dialog.findByRole("button", { name: "Use the other version" }));
+  const { server, user, title } = await openConflict();
+  await user.click(button("Use the other version"));
   expect(title).toHaveValue("Changed elsewhere");
-  await user.click(button("Close", dialog));
-  await dialogGone();
+  expect(screen.getByLabelText("Note")).toHaveValue("Their text");
+  await user.click(button("Done"));
+  await editorGone();
   expect(cards()).toEqual(["Changed elsewhere"]);
+  expect(server.writes()).toHaveLength(1);
+});
+
+test("deleting from the editor keeps the newest text in the trash", async () => {
+  const { server, user, content } = await openNote();
+  await user.type(content, "!");
+  await user.click(button("Delete"));
+  expect(await screen.findByText("Note moved to the trash")).toBeInTheDocument();
+  expect(server.db.notes[0].preview).toBe("Buy milk!");
+  expect(server.db.notes[0].trashed_at).not.toBeNull();
 });
 
 // ---------- Pin, archive and color ----------
@@ -306,10 +418,9 @@ test("the trash shows the time left, and restores", async () => {
 test("a trashed note opens to read, not to edit", async () => {
   const { user } = open({ notes: [trashed] }, { path: "/trash" });
   await user.click(await findButton("First"));
-  const dialog = within(await screen.findByRole("dialog", { name: "Note in the trash" }));
-  expect(dialog.getByLabelText("Note")).toHaveAttribute("readonly");
-  expect(dialog.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
-  expect(button("Restore", dialog)).toBeInTheDocument();
+  expect(await screen.findByLabelText("Note")).toHaveAttribute("readonly");
+  expect(screen.getByLabelText("Title")).toHaveAttribute("readonly");
+  expect(button("Restore")).toBeInTheDocument();
 });
 
 test("deleting for good and emptying the trash both ask first", async () => {
@@ -332,9 +443,11 @@ test("a label page shows its notes, and new notes there get the label", async ()
   await user.click(await screen.findByRole("link", { name: "Work" }));
   expect(await screen.findByRole("heading", { name: "Work" })).toBeInTheDocument();
   expect(cards()).toEqual(["First"]);
-  await user.type(screen.getByLabelText("Note"), "New one");
-  await user.click(button("Save note"));
-  await waitFor(() => expect(cards()).toHaveLength(2));
+  await user.click(button("Write a note"));
+  await user.type(await screen.findByLabelText("Note"), "New one");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(cards()).toHaveLength(2);
   expect(server.writes().at(-1).body.labelIds).toEqual(["w"]);
 });
 
@@ -375,17 +488,6 @@ test("an address with an unknown label explains itself", async () => {
 });
 
 // ---------- Moving around ----------
-
-test("a half-written note survives a visit to the archive", async () => {
-  const { user } = open({ notes: [first] });
-  await findButton("First");
-  await user.type(screen.getByLabelText("Note"), "Half a thought");
-  await goTo(user, "Archive");
-  await screen.findByRole("heading", { name: "The archive is empty" });
-  await goTo(user, "Notes");
-  await findButton("First");
-  expect(screen.getByLabelText("Note")).toHaveValue("Half a thought");
-});
 
 test("signs out from the account menu", async () => {
   const { user } = open();

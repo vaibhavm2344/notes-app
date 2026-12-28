@@ -11,17 +11,18 @@ import { SORTS } from "../notesView";
 
 const plural = (count) => `${count} ${count === 1 ? "note" : "notes"}`;
 
-function NotesToolbar({ title, shown, total, isSearching, sort, onSortChange, view, onViewChange }) {
+function NotesToolbar({ title, total, isFiltered, filter, sort, onSortChange, view, onViewChange }) {
   return (
     <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.5, mt: 4, mb: 2 }}>
       <Box sx={{ mr: "auto" }}>
         <Typography variant="h1" sx={{ overflowWrap: "anywhere" }}>{title}</Typography>
         <Typography variant="body2" color="text.secondary" role="status">
-          {isSearching ? `${shown} of ${plural(total)}` : plural(total)}
+          {isFiltered ? `${plural(total)} found` : plural(total)}
         </Typography>
       </Box>
       {/* Kept together, so on phones both controls move to their own row. */}
-      <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1.5, width: { xs: "100%", sm: "auto" } }}>
+      <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 1.5, width: { xs: "100%", sm: "auto" } }}>
+        {filter}
         <Select
           size="small"
           value={sort}

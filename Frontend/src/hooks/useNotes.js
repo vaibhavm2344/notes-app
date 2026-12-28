@@ -1,57 +1,111 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getNotes } from "../api";
 
-const viewOf = (note) => (note.trashed_at ? "trash" : note.archived ? "archive" : "active");
+const EMPTY = { status: "loading", notes: [], total: 0, cursor: null, error: "", moreError: "", isLoadingMore: false };
 
-// Puts a changed note into the list for `view`, or takes it out if it has
-// moved to another one.
-function placeIn(notes, note, view) {
-  if (viewOf(note) !== view) return notes.filter((n) => n.id !== note.id);
-  return notes.some((n) => n.id === note.id)
-    ? notes.map((n) => (n.id === note.id ? note : n))
-    : [note, ...notes];
+function belongs(note, { view, label }) {
+  const place = note.trashed_at ? "trash" : note.archived ? "archive" : "active";
+  const inView = view === "all" ? place !== "trash" : place === view;
+  return inView && (!label || note.label_ids.includes(label));
 }
 
-// Holds the notes of one view: active, archive or trash. Loads once there is
-// a user, and again if a different one signs in.
-export function useNotes(view, userId) {
-  const [state, setState] = useState({ view, status: "loading", notes: [], error: "" });
-  const latest = useRef({ load: 0, view, changes: null });
+// Puts a changed note into the list, or takes it out if it has moved away.
+function withNote(state, note, query) {
+  const isListed = state.notes.some((n) => n.id === note.id);
+  if (!belongs(note, query)) return isListed ? withoutNote(state, note.id) : state;
+  if (isListed) return { ...state, notes: state.notes.map((n) => (n.id === note.id ? note : n)) };
+  return { ...state, notes: [note, ...state.notes], total: state.total + 1 };
+}
 
-  const reload = useCallback(async () => {
-    const load = latest.current.load + 1;
-    // Changes made while loading are kept and applied on top of the result.
-    latest.current = { load, view, changes: [] };
-    setState({ view, status: "loading", notes: [], error: "" });
-    let next;
-    try {
-      next = { view, status: "ready", notes: await getNotes(view), error: "" };
-    } catch (err) {
-      next = { view, status: "error", notes: [], error: err.message };
-    }
-    if (latest.current.load !== load) return; // The view changed meanwhile.
-    next.notes = latest.current.changes.reduce((notes, change) => change(notes), next.notes);
-    latest.current.changes = null;
-    setState(next);
-  }, [view]);
+function withoutNote(state, id) {
+  const notes = state.notes.filter((n) => n.id !== id);
+  return { ...state, notes, total: state.total - (state.notes.length - notes.length) };
+}
+
+// Holds the notes for one query: a view, and maybe a label, words and dates.
+// The first page loads by itself, and `loadMore` adds the next one.
+// `query` must keep its identity while nothing in it changes.
+export function useNotes(query, userId) {
+  // A new scope starts from an empty list. Including the archive is a filter,
+  // so it stays in the same one.
+  const scope = `${userId}/${query.view === "all" ? "active" : query.view}/${query.label}`;
+  const [state, setState] = useState({ ...EMPTY, scope });
+  // `changes` holds edits made while a page loads. They are applied on top of
+  // the result, which may have been read before them.
+  const latest = useRef({ load: 0, changes: null });
+
+  const load = useCallback(
+    async (cursor) => {
+      const number = latest.current.load + 1;
+      latest.current = { load: number, changes: [] };
+      setState((prev) => {
+        if (cursor) return { ...prev, isLoadingMore: true, moreError: "" };
+        // Searching and filtering keep the old results in view until the new ones arrive.
+        return prev.scope === scope && prev.status === "ready" ? { ...prev, isLoadingMore: false } : { ...EMPTY, scope };
+      });
+
+      let page;
+      let error;
+      try {
+        page = await getNotes({ ...query, cursor });
+      } catch (err) {
+        error = err.message;
+      }
+      const { load: newest, changes } = latest.current;
+      if (newest !== number) return; // Something else was asked for meanwhile.
+      latest.current.changes = null;
+
+      setState((prev) => {
+        let next;
+        if (error && cursor) next = { ...prev, isLoadingMore: false, moreError: error };
+        else if (error) next = { ...EMPTY, scope, status: "error", error };
+        else {
+          const known = new Set(cursor ? prev.notes.map((n) => n.id) : []);
+          const added = page.notes.filter((n) => !known.has(n.id));
+          next = {
+            ...EMPTY,
+            scope,
+            status: "ready",
+            notes: cursor ? [...prev.notes, ...added] : added,
+            total: page.total ?? prev.total,
+            cursor: page.nextCursor,
+          };
+        }
+        // While more was loading, the list on screen already took the changes.
+        return changes.reduce((value, change) => change(value), next);
+      });
+    },
+    [query, scope]
+  );
 
   useEffect(() => {
-    if (userId) reload();
-  }, [userId, reload]);
+    if (userId) load(null);
+  }, [userId, load]);
 
   const change = useCallback((update) => {
-    if (latest.current.changes) latest.current.changes.push(update);
-    else setState((prev) => ({ ...prev, notes: update(prev.notes) }));
+    latest.current.changes?.push(update);
+    setState(update);
   }, []);
-
-  const place = useCallback(
-    (note) => change((notes) => placeIn(notes, note, latest.current.view)),
+  const place = useCallback((note) => change((prev) => withNote(prev, note, query)), [change, query]);
+  const remove = useCallback((id) => change((prev) => withoutNote(prev, id)), [change]);
+  const dropLabel = useCallback(
+    (id) =>
+      change((prev) => ({
+        ...prev,
+        notes: prev.notes.map((n) => ({ ...n, label_ids: n.label_ids.filter((l) => l !== id) })),
+      })),
     [change]
   );
-  const remove = useCallback((id) => change((notes) => notes.filter((n) => n.id !== id)), [change]);
-  const map = useCallback((update) => change((notes) => notes.map(update)), [change]);
 
-  // Until the effect above runs, the state still belongs to the previous view.
-  const current = state.view === view ? state : { status: "loading", notes: [], error: "" };
-  return { notes: current.notes, status: current.status, error: current.error, reload, place, remove, map };
+  // Until the effect above runs, the state still belongs to the previous list.
+  const current = state.scope === scope ? state : EMPTY;
+  return {
+    ...current,
+    hasMore: current.cursor !== null,
+    reload: () => load(null),
+    loadMore: () => load(current.cursor),
+    place,
+    remove,
+    dropLabel,
+  };
 }

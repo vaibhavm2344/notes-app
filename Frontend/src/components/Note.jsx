@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { memo, useState } from "react";
 import ArchiveIcon from "@mui/icons-material/ArchiveOutlined";
 import DeleteIcon from "@mui/icons-material/DeleteOutlined";
 import DeleteForeverIcon from "@mui/icons-material/DeleteForeverOutlined";
@@ -69,8 +69,9 @@ function LabelTags({ labels }) {
   );
 }
 
-function Note({ note, labels, headingLevel = "h2", isList, actions }) {
+function Note({ note, labels, headingLevel = "h2", isList, showArchived = false, actions }) {
   const [menuAnchor, setMenuAnchor] = useState(null);
+  const [hasMenu, setHasMenu] = useState(false); // Made on first use.
   const title = note.title.trim();
   const isTrashed = Boolean(note.trashed_at);
   const noteLabels = labels.filter((label) => note.label_ids.includes(label.id));
@@ -82,6 +83,7 @@ function Note({ note, labels, headingLevel = "h2", isList, actions }) {
 
   let date = wasEdited(note) ? `Edited ${formatDate(note.updated_at)}` : formatDate(note.created_at);
   if (isTrashed) date = timeLeft(note.purge_at);
+  if (showArchived && note.archived) date = `Archived. ${date}`;
 
   return (
     <Paper
@@ -123,9 +125,9 @@ function Note({ note, labels, headingLevel = "h2", isList, actions }) {
         )}
       </Box>
 
-      {note.content.trim() && (
+      {note.preview.trim() && (
         <Typography sx={{ mt: 0.75, whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...clamp(isList ? 2 : 7) }}>
-          {note.content}
+          {note.preview}
         </Typography>
       )}
       {noteLabels.length > 0 && <LabelTags labels={noteLabels} />}
@@ -156,29 +158,36 @@ function Note({ note, labels, headingLevel = "h2", isList, actions }) {
                 icon={<MoreIcon />}
                 aria-haspopup="menu"
                 aria-expanded={Boolean(menuAnchor)}
-                onClick={(event) => setMenuAnchor(event.currentTarget)}
+                onClick={(event) => {
+                  setHasMenu(true);
+                  setMenuAnchor(event.currentTarget);
+                }}
               />
             </>
           )}
         </Box>
       </Box>
 
-      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
-        <MenuItem onClick={choose(actions.toggleArchive)}>
-          <ListItemIcon>{note.archived ? <UnarchiveIcon /> : <ArchiveIcon />}</ListItemIcon>
-          {note.archived ? "Move out of archive" : "Archive"}
-        </MenuItem>
-        <MenuItem onClick={choose(actions.chooseLabels)}>
-          <ListItemIcon><LabelIcon /></ListItemIcon>
-          Labels
-        </MenuItem>
-        <MenuItem onClick={choose(actions.chooseColor)}>
-          <ListItemIcon><PaletteIcon /></ListItemIcon>
-          Color
-        </MenuItem>
-      </Menu>
+      {hasMenu && (
+        <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
+          <MenuItem onClick={choose(actions.toggleArchive)}>
+            <ListItemIcon>{note.archived ? <UnarchiveIcon /> : <ArchiveIcon />}</ListItemIcon>
+            {note.archived ? "Move out of archive" : "Archive"}
+          </MenuItem>
+          <MenuItem onClick={choose(actions.chooseLabels)}>
+            <ListItemIcon><LabelIcon /></ListItemIcon>
+            Labels
+          </MenuItem>
+          <MenuItem onClick={choose(actions.chooseColor)}>
+            <ListItemIcon><PaletteIcon /></ListItemIcon>
+            Color
+          </MenuItem>
+        </Menu>
+      )}
     </Paper>
   );
 }
 
-export default Note;
+// Skips cards that did not change, so typing in the search box stays quick
+// with hundreds of notes. This needs `labels` and `actions` to stay the same.
+export default memo(Note);

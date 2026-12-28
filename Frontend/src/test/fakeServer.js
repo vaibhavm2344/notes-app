@@ -1,14 +1,16 @@
 import { vi } from "vitest";
+import { measure } from "../editor/content";
 
 const VIEW = (n) => (n.trashed_at ? "trash" : n.archived ? "archive" : "active");
 
 export const makeNote = (id, title, content = "", extra = {}) => ({
-  id, title, content, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", revision: 0,
+  id, title, content, body: null, preview: content, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", revision: 0,
   pinned: false, color: "none", label_ids: [], archived: false, trashed_at: null, purge_at: null, ...extra,
 });
 
 // Stands in for the API and answers like it does. `failNext` makes the next
-// matching request fail, with a status code, a body, or a lost connection.
+// matching request fail, with a status code, a body, "offline", or "lost answer"
+// (the change is made, but the reply never arrives).
 export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}) {
   const db = { notes: structuredClone(notes), labels: structuredClone(labels) };
   const calls = [];
@@ -35,15 +37,32 @@ export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}
     }
 
     const note = db.notes.find((n) => n.id === id);
+    if (method === "GET" && id) return note ? reply(note) : reply({ error: "Not found" }, 404);
     if (method === "GET") {
-      const all = db.notes.filter((n) => VIEW(n) === url.searchParams.get("view"));
-      const start = Number(url.searchParams.get("cursor") ?? 0);
+      const ask = Object.fromEntries(url.searchParams);
+      const words = (ask.q ?? "").toLowerCase().split(/\s+/);
+      const all = db.notes.filter(
+        (n) =>
+          (ask.view === "all" ? VIEW(n) !== "trash" : VIEW(n) === ask.view) &&
+          (!ask.label || n.label_ids.includes(ask.label)) &&
+          (!ask.from || n.created_at >= ask.from) &&
+          (!ask.to || n.created_at < ask.to) &&
+          words.every((w) => `${n.title} ${n.content}`.toLowerCase().includes(w))
+      );
+      const start = Number(ask.cursor ?? 0);
       const end = start + pageSize;
-      return reply({ notes: all.slice(start, end), nextCursor: end < all.length ? String(end) : null });
+      return reply({
+        notes: all.slice(start, end),
+        nextCursor: end < all.length ? String(end) : null,
+        total: start === 0 ? all.length : null,
+      });
     }
     if (method === "POST" && !id) {
-      const { labelIds: label_ids, ...text } = body;
-      db.notes.push({ ...makeNote(`new-${db.notes.length}`), ...text, label_ids });
+      const { labelIds: label_ids, clientKey, ...text } = body;
+      const known = db.notes.find((n) => n.clientKey === clientKey);
+      if (known) return reply({ ...known, repeated: true });
+      const content = measure(text.body).text;
+      db.notes.push({ ...makeNote(`new-${db.notes.length}`), ...text, content, preview: content, label_ids, clientKey });
       return reply(db.notes.at(-1));
     }
     if (!note) return reply({ error: "Not found" }, 404);
@@ -56,7 +75,9 @@ export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}
       return reply(Object.assign(note, rest, labelIds && { label_ids: labelIds }, rest.archived && { pinned: false }));
     }
     if (method === "PUT") {
-      return reply(Object.assign(note, body, { revision: note.revision + 1, updated_at: "2026-02-03T12:00:00Z" }));
+      if (body.revision !== note.revision) return reply({ error: "Note has changed", note }, 409);
+      const content = measure(body.body).text;
+      return reply(Object.assign(note, body, { content, preview: content, revision: note.revision + 1, updated_at: "2026-02-03T12:00:00Z" }));
     }
     db.notes = db.notes.filter((n) => n !== note);
     return reply("OK");
@@ -68,7 +89,8 @@ export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}
     const index = failures.findIndex((f) => f.method === method && path.startsWith(f.path));
     if (index >= 0) {
       const [{ result }] = failures.splice(index, 1);
-      if (result === "offline") throw new TypeError("Failed to fetch");
+      if (result === "lost answer") handle(method, new URL(path, "http://test"), sent);
+      if (result === "offline" || result === "lost answer") throw new TypeError("Failed to fetch");
       return typeof result === "number" ? new Response("stack trace", { status: result }) : reply(result.body, result.status);
     }
     return handle(method, new URL(path, "http://test"), sent);

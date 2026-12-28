@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMatch, useNavigate } from "react-router-dom";
 import { useAuth } from "@clerk/react";
 import Alert from "@mui/material/Alert";
@@ -10,15 +10,19 @@ import Skeleton from "@mui/material/Skeleton";
 import Snackbar from "@mui/material/Snackbar";
 import Typography from "@mui/material/Typography";
 import * as api from "../api";
+import { countFilters, NO_FILTERS } from "../filters";
+import { useDebounced } from "../hooks/useDebounced";
 import { useLabels } from "../hooks/useLabels";
 import { useNotes } from "../hooks/useNotes";
-import { selectNotes, SORTS } from "../notesView";
+import { dayRange, sortNotes, SORTS } from "../notesView";
 import { usePreference } from "../preferences";
 import ColorDialog from "./ColorDialog";
 import ConfirmDialog from "./ConfirmDialog";
-import CreateArea from "./CreateArea";
+import FilterMenu from "./FilterMenu";
 import Header from "./Header";
+import LoadMore from "./LoadMore";
 import ManageLabelsDialog from "./ManageLabelsDialog";
+import NewNoteButton from "./NewNoteButton";
 import Note from "./Note";
 import NoteDialog from "./NoteDialog";
 import NoteLabelsDialog from "./NoteLabelsDialog";
@@ -32,7 +36,7 @@ const layoutStyle = (layout) => ({
 });
 
 const VIEWS = {
-  active: { title: "Your notes", empty: "No notes yet", hint: "Write your first one in the box above." },
+  active: { title: "Your notes", empty: "No notes yet", hint: "Write your first one with the button above." },
   archive: {
     title: "Archive",
     empty: "The archive is empty",
@@ -69,17 +73,45 @@ function useDialog() {
   };
 }
 
+// Gives each function in `actions` a version that never changes but always
+// runs the newest one, so cards need no redraw when App does.
+function useStableActions(actions) {
+  const latest = useRef(actions);
+  useEffect(() => {
+    latest.current = actions;
+  });
+  const [stable] = useState(() =>
+    Object.fromEntries(Object.keys(actions).map((name) => [name, (...args) => latest.current[name](...args)]))
+  );
+  return stable;
+}
+
 function App() {
   const navigate = useNavigate();
   const { isLoaded, isSignedIn, userId } = useAuth();
   const currentUser = isLoaded && isSignedIn ? userId : null;
   const { view, labelId } = useView();
-  const notes = useNotes(view, currentUser);
   const labels = useLabels(currentUser);
 
   const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState(NO_FILTERS);
   const [sort, setSort] = usePreference("notes.sort", Object.keys(SORTS), "newest");
   const [layout, setLayout] = usePreference("notes.view", ["grid", "list"], "grid");
+  // Waits for a pause in typing. An emptied box takes effect at once.
+  const settled = useDebounced(query.trim(), 250);
+  const search = query.trim() && settled;
+  const listed = useMemo(
+    () => ({
+      view: view === "active" && filters.withArchive ? "all" : view,
+      label: labelId,
+      q: search,
+      sort,
+      ...dayRange(filters),
+    }),
+    [view, labelId, search, sort, filters]
+  );
+  const notes = useNotes(listed, currentUser);
+
   const [isMenuOpen, setMenuOpen] = useState(false);
   const [isManagingLabels, setManagingLabels] = useState(false);
   const editor = useDialog();
@@ -97,19 +129,16 @@ function App() {
   // Each view starts at the top with its whole list.
   useEffect(() => {
     setQuery("");
+    setFilters(NO_FILTERS);
     window.scrollTo?.(0, 0);
   }, [view, labelId]);
 
   const label = labels.labels.find((l) => l.id === labelId);
   const isUnknownLabel = labelId !== null && labels.status === "ready" && !label;
-  const inView = useMemo(
-    () => (labelId ? notes.notes.filter((n) => n.label_ids.includes(labelId)) : notes.notes),
-    [notes.notes, labelId]
-  );
-  const isSearching = query.trim() !== "";
-  const visible = useMemo(() => selectNotes(inView, query, sort), [inView, query, sort]);
-  const pinned = view === "active" ? visible.filter((n) => n.pinned) : [];
-  const others = pinned.length > 0 ? visible.filter((n) => !n.pinned) : visible;
+  const isFiltered = search !== "" || countFilters(filters) > 0;
+  const sorted = useMemo(() => sortNotes(notes.notes, sort), [notes.notes, sort]);
+  const pinned = listed.view === "active" ? sorted.filter((n) => n.pinned) : [];
+  const others = pinned.length > 0 ? sorted.filter((n) => !n.pinned) : sorted;
   const title = labelId ? (label?.name ?? "Label") : VIEWS[view].title;
 
   const showToast = (severity, message, undo = null) => setToast({ open: true, severity, message, undo });
@@ -127,33 +156,30 @@ function App() {
     }
   }
 
-  // Errors from these are shown by the form that called them, which also
-  // keeps what was typed.
-  async function addNote(newNote) {
-    const saved = await api.createNote({ ...newNote, labelIds: label ? [label.id] : [] });
-    notes.place(saved);
-    setQuery(""); // Otherwise a search could hide the note just saved.
-    showToast("success", "Note saved");
+  // Every save in the editor lands here, so the card behind keeps up.
+  const { place } = notes;
+  const handleSaved = useCallback((note) => place(note), [place]);
+
+  function startNote() {
+    // A search or filter could hide the new note.
+    setQuery("");
+    setFilters(NO_FILTERS);
+    editor.show(null);
   }
 
-  async function saveNote(changes) {
-    try {
-      notes.place(await api.updateNote(changes));
-    } catch (err) {
-      if (err.latest) notes.place(err.latest); // Keep the card behind up to date.
-      throw err;
-    }
-    editor.close();
-    showToast("success", "Changes saved");
+  function clearSearch() {
+    setQuery("");
+    setFilters(NO_FILTERS);
   }
 
+  // Errors are shown by the dialog that called this.
   async function organize(note, change) {
     notes.place(await api.organizeNote(note.id, change));
   }
 
   async function removeLabel(id) {
     await labels.remove(id);
-    notes.map((n) => ({ ...n, label_ids: n.label_ids.filter((l) => l !== id) }));
+    notes.dropLabel(id);
     if (id === labelId) navigate("/");
   }
 
@@ -183,6 +209,8 @@ function App() {
       return run(note, () => api.restoreNote(note.id), "Note restored", () => api.trashNote(note.id));
     },
   };
+
+  const cardActions = useStableActions(actions);
 
   async function confirmDelete(dialog, change, message) {
     setDeleting(true);
@@ -216,7 +244,7 @@ function App() {
       emptyDialog,
       async () => {
         await api.emptyTrash();
-        await notes.reload();
+        notes.reload();
       },
       "Trash emptied"
     );
@@ -238,7 +266,8 @@ function App() {
           labels={labels.labels}
           headingLevel={headingLevel}
           isList={layout === "list"}
-          actions={actions}
+          showArchived={listed.view === "all"}
+          actions={cardActions}
         />
       ))}
     </Box>
@@ -263,7 +292,7 @@ function App() {
           }}
         />
         <Container component="main" maxWidth="lg" sx={{ flex: 1, minWidth: 0, pt: 3, pb: 10 }}>
-          <CreateArea onAdd={addNote} isHidden={!canCreate} />
+          {canCreate && <NewNoteButton onClick={startNote} />}
 
           {notes.status === "loading" && (
             <Box role="status" aria-label="Loading notes">
@@ -300,19 +329,19 @@ function App() {
 
           {notes.status === "ready" && !isUnknownLabel && (
             <>
-              {inView.length > 0 && (
+              {(sorted.length > 0 || isFiltered) && (
                 <NotesToolbar
-                  title={isSearching ? `Search in ${title}` : title}
-                  shown={visible.length}
-                  total={inView.length}
-                  isSearching={isSearching}
+                  title={isFiltered ? `Search in ${title}` : title}
+                  total={notes.total}
+                  isFiltered={isFiltered}
+                  filter={<FilterMenu filters={filters} canIncludeArchive={view === "active"} onChange={setFilters} />}
                   sort={sort}
                   onSortChange={setSort}
                   view={layout}
                   onViewChange={setLayout}
                 />
               )}
-              {view === "trash" && inView.length > 0 && (
+              {view === "trash" && sorted.length > 0 && (
                 <Alert
                   severity="info"
                   sx={{ mb: 2 }}
@@ -334,8 +363,20 @@ function App() {
                 </>
               )}
               {others.length > 0 && renderList(others, "Notes", pinned.length > 0 ? "h3" : "h2")}
+              {notes.hasMore && (
+                <LoadMore isLoading={notes.isLoadingMore} error={notes.moreError} onLoad={notes.loadMore} />
+              )}
 
-              {inView.length === 0 &&
+              {sorted.length === 0 && isFiltered && (
+                <Message title={search ? `Nothing matches “${search}”` : "Nothing matches these filters"}>
+                  {search ? "Check the spelling or try fewer words." : "Try a wider range of dates."}
+                  <Box sx={{ mt: 2 }}>
+                    <Button variant="outlined" onClick={clearSearch}>Show all notes</Button>
+                  </Box>
+                </Message>
+              )}
+              {sorted.length === 0 &&
+                !isFiltered &&
                 (labelId ? (
                   <Message title={`No notes labeled “${title}”`} heading="h1">
                     Write one above, or add this label from a note’s menu.
@@ -343,28 +384,24 @@ function App() {
                 ) : (
                   <Message title={VIEWS[view].empty} heading="h1">{VIEWS[view].hint}</Message>
                 ))}
-              {inView.length > 0 && visible.length === 0 && (
-                <Message title={`Nothing matches “${query.trim()}”`}>
-                  Check the spelling or try fewer words.
-                  <Box sx={{ mt: 2 }}>
-                    <Button variant="outlined" onClick={() => setQuery("")}>Clear search</Button>
-                  </Box>
-                </Message>
-              )}
             </>
           )}
         </Container>
       </Box>
 
-      <NoteDialog
-        key={`editor-${editor.key}`}
-        note={editor.note}
-        open={editor.open}
-        onClose={editor.close}
-        onSave={saveNote}
-        onDelete={actions.trash}
-        onRestore={actions.restore}
-      />
+      {editor.key > 0 && (
+        <NoteDialog
+          key={`editor-${editor.key}`}
+          noteId={editor.note?.id ?? null}
+          labelIds={label ? [label.id] : []}
+          isTrashed={Boolean(editor.note?.trashed_at)}
+          open={editor.open}
+          onClose={editor.close}
+          onSaved={handleSaved}
+          onTrash={actions.trash}
+          onRestore={actions.restore}
+        />
+      )}
       <ColorDialog
         key={`color-${colorDialog.key}`}
         note={colorDialog.note}

@@ -12,7 +12,7 @@ Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
 | 1. Stabilize | Done, checked by the owner with real notes |
 | 2. Backend foundation | Done, checked by the owner and pushed to `main` |
 | 3. Interface redesign | Mostly done early, at the owner's request. Note editor added |
-| 4. Core note features | Part 1 code complete on `phase-4-organize`. Part 2 not started |
+| 4. Core note features | Part 1 done and on `main`. Part 2 code complete on `phase-4-editor` |
 | 5. Productivity | Not started |
 | 6. Sharing and admin | Not started |
 | 7. Production | Not started |
@@ -63,11 +63,11 @@ Also added: search, sorting, grid and list layouts, dark mode and an account men
 | BUG-04 Notes cannot be edited | Fixed | `PUT /api/notes/:id` and an edit screen |
 | RBAC-01 No central permission check | Fixed | All rules in `policy.js`, denying by default. See RBAC_DESIGN.md |
 | AUTH-01 Notes remain after account deletion | Fixed in code, off until set up | Signed Clerk webhook. The owner approved deleting the notes at once and for good. Needs a public address and `CLERK_WEBHOOK_SIGNING_SECRET` |
-| DB-01 Unbounded lists | Fixed | Paging and a matching index. The frontend still loads every page, until search moves to the server in Phase 4 |
+| DB-01 Unbounded lists | Fixed | Paging and a matching index. The frontend loads more as you scroll |
 | SEC-04 No rate limiting | Fixed for one server | Limits per address and per person |
 | SEC-06 Tokens from other sites | Fixed | Allowed-site list for tokens and for writes |
 | SEC-07 No security headers | Fixed for the API | The website's own headers are set with hosting, in Phase 7 |
-| SEC-08 No field limits | Fixed | 300 and 50,000 characters, explained in the form |
+| SEC-08 No field limits | Fixed | 300 and 50,000 characters, explained in the editor |
 | CQ-01 Tangled code | Fixed | Backend split into routes, services, models and middleware |
 
 How editing works: every note has a `revision`, which goes up with each save. The client sends the revision it loaded, and the server returns 409 with the current note if it has changed since. The user then picks which version to keep. Editing uses Mongoose's existing `__v` field, so existing notes need no migration.
@@ -80,23 +80,25 @@ How editing works: every note has a `revision`, which goes up with each save. Th
 | Labels: create, rename, color, delete, several per note, one page each | Done |
 | Trash clean-up after 30 days, set by `TRASH_DAYS` | Done |
 | Sidebar | Done |
-| Rich text editor | Next |
-| Autosave | Next |
-| Search on the server, with filters | Next |
+| Rich text editor (Tiptap): all formats in the plan, with word and character counts | Done |
+| Autosave: retries by itself, warns before losing text, handles two devices | Done |
+| Search on the server, with date and archive filters and four orders | Done |
+| Search suggestions | Left out: results, including matches on label names, appear while typing |
 
 ## Test results
 
 | Check | Result |
 |---|---|
-| Backend tests, on real MongoDB 9 | 97 of 97 pass |
-| Frontend component tests | 61 of 61 pass |
+| Backend tests, on real MongoDB 9 | 124 of 124 pass |
+| Frontend component tests | 75 of 75 pass |
 | Lint and production build | Pass |
 | Browser run with real frontend and API code (before the redesign) | 14 of 14 checks pass |
 | Browser run of editing, two devices, real frontend and API code | 11 of 11 checks pass |
 | Browser run of organizing, real frontend, API and database | 16 of 16 checks pass |
+| Browser run of the editor, autosave and search | 24 of 24 checks pass |
 | Accessibility scan (axe, WCAG 2.2 AA), light and dark | No WCAG failures |
 
-These ran with test sign-in tokens and a throwaway database. **Not yet tested:** Phase 4 with the live account, and the Clerk webhook.
+These ran with test sign-in tokens and a throwaway database. **Not yet tested:** the second half of Phase 4 with the live account, and the Clerk webhook.
 
 The first `npm test` in `Backend` downloads a temporary MongoDB. To use your own, set `TEST_MONGODB_URI` to a local database with "test" in its name.
 
