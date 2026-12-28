@@ -30,14 +30,16 @@ export function tokenFor(userId, claims = {}, category = SESSION_CATEGORY) {
   return `${unsigned}.${createSign("RSA-SHA256").update(unsigned).sign(privateKey, "base64url")}`;
 }
 
-// Replaces the four driver calls the app uses with an array. Express, Clerk
+// Replaces the driver calls the app uses with an array. Express, Clerk
 // and Mongoose still run for real. Set TEST_MONGODB_URI to use real MongoDB.
 function useMemoryCollection() {
   mongoose.set("autoIndex", false);
   mongoose.set("autoCreate", false);
   let docs = [];
   const matches = (filter) => (doc) =>
-    Object.entries(filter).every(([key, value]) => String(doc[key]) === String(value));
+    Object.entries(filter).every(([key, value]) =>
+      value?.$in ? value.$in.includes(doc[key] ?? null) : String(doc[key]) === String(value)
+    );
 
   Object.assign(Note.collection, {
     insertOne: async (doc) => {
@@ -47,6 +49,18 @@ function useMemoryCollection() {
     find: (filter) => ({
       toArray: async () => docs.filter(matches(filter)).sort((a, b) => b.createdAt - a.createdAt),
     }),
+    findOne: async (filter) => docs.find(matches(filter)) ?? null,
+    findOneAndUpdate: async (filter, { $set, $inc }) => {
+      const doc = docs.find(matches(filter));
+      if (!doc) return null;
+      Object.assign(doc, $set);
+      for (const [key, by] of Object.entries($inc)) doc[key] = (doc[key] ?? 0) + by;
+      return { ...doc };
+    },
+    updateOne: async (filter, { $unset }) => {
+      const doc = docs.find(matches(filter));
+      for (const key of Object.keys($unset)) delete doc[key];
+    },
     deleteOne: async (filter) => {
       const index = docs.findIndex(matches(filter));
       if (index >= 0) docs.splice(index, 1);
