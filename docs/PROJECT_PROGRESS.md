@@ -32,15 +32,15 @@ Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
 | BUG-03 Enter puts the note in the URL | Fixed | Enter saves the note |
 | BUG-05 Invisible errors | Fixed | Loading, empty and error states, with retry |
 | BUG-06 Dev command fails | Fixed | Uses Node's watch mode; added `npm start` |
-| BUG-07 Database location | Open: owner's answer needed | `MONGODB_URI` accepted, old spelling still works, database name logged at startup. No data moved |
+| BUG-07 Database location | Closed | The owner confirmed that the notes are in Atlas, which the app already uses. No migration needed. `MONGODB_URI` accepted, and the old spelling still works |
 | BUG-08 Double submit | Fixed | Add is disabled while saving or blank |
 | BUG-09 Sign-in sub-pages redirect away (found in Phase 1) | Fixed | `/login/*` and `/register/*` now reach Clerk |
 | SEC-01 `.env` not ignored | Fixed | Ignored, and CI fails if one is committed |
-| SEC-02 GitHub version has no sign-in | Open until merged to `main` | Work is committed on `phase-1-stabilize` |
+| SEC-02 GitHub version has no sign-in | Fixed | Phase 1 was pushed to `main` on 28 December 2026 |
 | SEC-03 Vulnerable packages | Fixed | `npm audit`: 0 known issues in both apps |
 | SEC-05 Stack traces in errors | Fixed | Clean JSON errors |
 | SEC-10 Old stash | Open: owner's confirmation needed | Stash left in place |
-| TEST-01 No tests or CI | Fixed locally | CI has not run on GitHub yet |
+| TEST-01 No tests or CI | Fixed | CI passed on GitHub for `main`, including the tests on real MongoDB |
 | DEP-01 Deprecated packages | Fixed | Moved to `@clerk/react`; removed `redis`, `body-parser`, `mongodb` |
 
 ## Phase 3 issues
@@ -62,7 +62,7 @@ Also added: search, sorting, grid and list layouts, dark mode and an account men
 |---|---|---|
 | BUG-04 Notes cannot be edited | Fixed | `PUT /api/notes/:id` and an edit screen |
 | RBAC-01 No central permission check | Fixed | All rules in `policy.js`, denying by default. See RBAC_DESIGN.md |
-| AUTH-01 Notes remain after account deletion | Fixed in code, off until set up | Signed Clerk webhook. Needs a public address and `CLERK_WEBHOOK_SIGNING_SECRET` |
+| AUTH-01 Notes remain after account deletion | Fixed in code, off until set up | Signed Clerk webhook. The owner approved deleting the notes at once and for good. Needs a public address and `CLERK_WEBHOOK_SIGNING_SECRET` |
 | DB-01 Unbounded lists | Fixed | Paging and a matching index. The frontend still loads every page, until search moves to the server in Phase 4 |
 | SEC-04 No rate limiting | Fixed for one server | Limits per address and per person |
 | SEC-06 Tokens from other sites | Fixed | Allowed-site list for tokens and for writes |
@@ -83,13 +83,13 @@ How editing works: every note has a `revision`, which goes up with each save. Th
 | Browser run of editing, two devices, real frontend and API code | 11 of 11 checks pass |
 | Accessibility scan (axe, WCAG 2.2 AA), light and dark | No WCAG failures |
 
-These ran with test sign-in tokens and a throwaway database. **Not yet tested:** live Clerk sign-in, the Atlas database, the Clerk webhook, and CI on GitHub.
+These ran with test sign-in tokens and a throwaway database. **Not yet tested:** live Clerk sign-in, the Atlas database, the Clerk webhook, and CI for the Phase 2 branch.
 
 The first `npm test` in `Backend` downloads a temporary MongoDB. To use your own, set `TEST_MONGODB_URI` to a local database with "test" in its name.
 
 ## Remaining production blockers
 
-- Critical or high: SEC-02 (push `main` to GitHub), UI-01 (delete has no undo).
+- Critical or high: UI-01 (delete has no undo).
 - Medium and low issues are scheduled in Phase 7.
 
 ## Rollback
