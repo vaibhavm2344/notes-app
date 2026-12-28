@@ -1,0 +1,66 @@
+import express from "express";
+import cors from "cors";
+import { clerkMiddleware, getAuth } from "@clerk/express";
+import Note from "./models/Note.js";
+import { errorHandler, notFound } from "./middleware/errors.js";
+
+const NOTE_ID = /^[0-9a-f]{24}$/i;
+
+function requireUser(req, res, next) {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  req.userId = userId;
+  next();
+}
+
+function toResponse(note) {
+  return {
+    id: note._id.toString(),
+    title: note.title,
+    content: note.content,
+    created_at: note.createdAt,
+  };
+}
+
+// Builds the app without starting it, so tests can run it on their own port.
+export function createApp({ corsOrigin, clerk }) {
+  const app = express();
+  app.disable("x-powered-by");
+
+  app.use(cors({ origin: corsOrigin, credentials: true }));
+  app.use(express.json());
+  app.use(clerkMiddleware(clerk));
+  app.use("/api", requireUser);
+
+  app.get("/api/notes", async (req, res) => {
+    const notes = await Note.find({ userId: req.userId }).sort({ createdAt: -1 });
+    res.json(notes.map(toResponse));
+  });
+
+  app.post("/api/notes", async (req, res) => {
+    const { title = "", content = "" } = req.body || {};
+    if (typeof title !== "string" || typeof content !== "string") {
+      return res.status(400).json({ error: "Title and content must be text" });
+    }
+    if (!title.trim() && !content.trim()) {
+      return res.status(400).json({ error: "Note is empty" });
+    }
+
+    const created = await Note.create({ userId: req.userId, title, content });
+    res.json(toResponse(created));
+  });
+
+  app.delete("/api/notes/:id", async (req, res) => {
+    if (!NOTE_ID.test(req.params.id)) {
+      return res.status(400).json({ error: "Invalid note ID" });
+    }
+
+    const result = await Note.deleteOne({ _id: req.params.id, userId: req.userId });
+    if (result.deletedCount === 0) return res.status(404).json({ error: "Not found" });
+    res.sendStatus(200);
+  });
+
+  app.use(notFound);
+  app.use(errorHandler);
+  return app;
+}
