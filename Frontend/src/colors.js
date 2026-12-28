@@ -20,6 +20,7 @@ export const dotColor = (color) => find(color).dot;
 
 // For an `sx` list. Picks the background for the current light or dark theme.
 export const surface = (color) => (theme) => ({
-  backgroundColor: find(color).light,
-  ...theme.applyStyles("dark", { backgroundColor: find(color).dark }),
+  backgroundColor: "var(--surface)", // Also used to fade out long previews.
+  "--surface": find(color).light,
+  ...theme.applyStyles("dark", { "--surface": find(color).dark }),
 });

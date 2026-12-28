@@ -13,6 +13,7 @@ import Select from "@mui/material/Select";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import { COLORS, dotColor } from "../colors";
+import { useNewLabel } from "../hooks/useNewLabel";
 import ConfirmDialog from "./ConfirmDialog";
 import NewLabelForm from "./NewLabelForm";
 
@@ -86,6 +87,11 @@ function ManageLabelsDialog({ open, labels, onClose, onCreate, onUpdate, onDelet
   // Kept while the question closes, so its text does not vanish early.
   const [deleting, setDeleting] = useState({ label: null, open: false, busy: false });
   const [error, setError] = useState("");
+  const newLabel = useNewLabel(onCreate);
+
+  async function finish() {
+    if ((await newLabel.commit()) !== false) onClose();
+  }
 
   async function confirmDelete() {
     setDeleting((prev) => ({ ...prev, busy: true }));
@@ -103,7 +109,7 @@ function ManageLabelsDialog({ open, labels, onClose, onCreate, onUpdate, onDelet
       <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="labels-title">
         <DialogTitle id="labels-title" sx={{ fontWeight: 700 }}>Labels</DialogTitle>
         <DialogContent>
-          <NewLabelForm onCreate={onCreate} />
+          <NewLabelForm newLabel={newLabel} />
           {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
           <Box component="ul" aria-label="Your labels" sx={{ listStyle: "none", p: 0, m: 0 }}>
             {labels.map((label) => (
@@ -117,7 +123,7 @@ function ManageLabelsDialog({ open, labels, onClose, onCreate, onUpdate, onDelet
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button variant="contained" onClick={onClose}>Done</Button>
+          <Button variant="contained" onClick={finish} disabled={newLabel.isSaving}>Done</Button>
         </DialogActions>
       </Dialog>
       <ConfirmDialog

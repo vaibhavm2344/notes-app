@@ -38,12 +38,14 @@ export function bodyFromText(text) {
   };
 }
 
-// The words in a body, one line per block, and the number of characters typed,
-// counted like the server does.
+// The words in a body, one line per block, the number of characters typed,
+// counted like the server does, and the number of photos and files.
 export function measure(body) {
   const lines = [];
   let length = 0;
+  let files = 0;
   (function read(node) {
+    if (node.type === "image" || node.type === "file") files += 1;
     if (node.content?.some((n) => n.type === "text" || n.type === "hardBreak")) {
       lines.push(node.content.map((n) => n.text ?? "\n").join(""));
       for (const n of node.content) length += n.text?.length ?? 0;
@@ -51,13 +53,15 @@ export function measure(body) {
       node.content?.forEach(read);
     }
   })(body);
-  return { text: lines.join("\n"), length };
+  return { text: lines.join("\n"), length, files };
 }
 
 const ATTRS = {
   heading: ({ level }) => level,
   orderedList: ({ start }) => start ?? 1,
   taskItem: ({ checked }) => Boolean(checked),
+  image: ({ id, alt }) => `${id} ${alt ?? ""}`,
+  file: ({ id }) => id,
 };
 
 function essence(node) {

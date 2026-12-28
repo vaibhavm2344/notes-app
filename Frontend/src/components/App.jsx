@@ -394,6 +394,8 @@ function App() {
           key={`editor-${editor.key}`}
           noteId={editor.note?.id ?? null}
           labelIds={label ? [label.id] : []}
+          labels={labels.labels}
+          onCreateLabel={labels.create}
           isTrashed={Boolean(editor.note?.trashed_at)}
           open={editor.open}
           onClose={editor.close}
@@ -411,12 +413,12 @@ function App() {
       />
       <NoteLabelsDialog
         key={`labels-${labelsDialog.key}`}
-        note={labelsDialog.note}
+        labelIds={labelsDialog.note?.label_ids}
         open={labelsDialog.open}
         labels={labels.labels}
         onClose={labelsDialog.close}
         onCreateLabel={labels.create}
-        onOrganize={organize}
+        onSave={(labelIds) => organize(labelsDialog.note, { labelIds })}
       />
       <ManageLabelsDialog
         open={isManagingLabels}

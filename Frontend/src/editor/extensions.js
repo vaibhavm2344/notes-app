@@ -2,6 +2,7 @@ import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import StarterKit from "@tiptap/starter-kit";
 import { safeLink } from "./content";
+import { FileNode, PhotoNode } from "./files";
 
 // What the editor allows. Backend/services/richText.js must accept all of it.
 export const extensions = [
@@ -20,5 +21,7 @@ export const extensions = [
     nested: true,
     a11y: { checkboxLabel: (node) => `Done: ${node.firstChild?.textContent || "empty item"}` },
   }),
+  PhotoNode,
+  FileNode,
   Placeholder.configure({ placeholder: "Write a note" }),
 ];

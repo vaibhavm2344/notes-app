@@ -15,6 +15,8 @@ A platform role never opens someone else's notes.
 |---|---|---|
 | Read, edit, organize, trash, restore, delete | Yes | No |
 
+Photos and files open only for the person who uploaded them. Sharing a note in Phase 6 will have to extend that rule.
+
 Labels are personal. Only the person who made one can see, change or use it.
 
 Editor and Viewer are added with sharing in Phase 6. That means adding rows to the policy, not new checks in each route.

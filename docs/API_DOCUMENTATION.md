@@ -39,7 +39,8 @@ A note looks like this:
 
 - **Limits:** title 300 characters, content 50,000. At least one must contain text. Other fields in the body are ignored.
 - **Text:** `body` is formatted text as a tree of nodes, the format Tiptap uses. HTML is never accepted. The server rebuilds the tree from the allowed list in `services/richText.js` and answers 400 to anything else. `content` is the same text without formatting, made by the server. Plain text can be sent as `content` instead of `body`.
-- **Lists** leave out `body` and `content` and give a `preview` of up to 600 characters.
+- **Lists** leave out `body` and `content`. They give `preview` (up to 600 characters of plain text), `preview_body` (the first lines with formatting) and `cover_id` (the first photo).
+- **Photos and files** in `body` are `image` nodes with `id` and `alt`, and `file` nodes with `id`, `name` and `size`. The ID must be one of your own uploads. Addresses of other sites cannot be used.
 - **Sending twice:** a new note may carry a `clientKey`, a random UUID. If the same key is sent again, the first note comes back with `repeated: true` and no second one is made.
 - **Editing:** send the `revision` you loaded. If the note has changed since, you get 409 with the current version as `note`, and nothing is overwritten.
 
@@ -72,9 +73,20 @@ A note looks like this:
 
 Names have up to 50 characters and are unique per person, ignoring capitals; a repeat gets 409. Each person can have 100 labels.
 
+## Photos and files
+
+| Method and path | Does | Success |
+|---|---|---|
+| `POST /api/attachments` | Uploads one file. The body is the file itself, as `application/octet-stream`, with its URL-encoded name in `X-File-Name` | 200, `{ id, name, type, size }` |
+| `GET /api/attachments/:id` | Opens your file. Photos show in the page; everything else downloads. Add `?download` to always download | 200, the file |
+
+- **Kinds:** PNG, JPEG, GIF, WebP, PDF, Word, Excel, PowerPoint (without macros) and plain text. The server decides from the file's contents, not from its name or the type the browser claims. SVG and HTML are only ever treated as plain text.
+- **Size:** 10 MB per file, and 100 MB per person unless `ATTACHMENTS_MB_PER_USER` says otherwise.
+- **Unused files** are deleted a day after the last note stopped showing them, or at once when that note is deleted for good.
+
 ## Account events
 
-`POST /api/webhooks/clerk` exists only when `CLERK_WEBHOOK_SIGNING_SECRET` is set. It accepts events signed by Clerk. `user.deleted` blocks the account and deletes its notes and labels for good. Other events are ignored.
+`POST /api/webhooks/clerk` exists only when `CLERK_WEBHOOK_SIGNING_SECRET` is set. It accepts events signed by Clerk. `user.deleted` blocks the account and deletes its notes, labels and files for good. Other events are ignored.
 
 ## Errors
 
@@ -94,8 +106,8 @@ Every error is `{ "error": "message" }`, with no internal details.
 
 | Limit | Requests |
 |---|---|
-| Per network address, before sign-in | 600 |
-| Per person | 300 |
+| Per network address, before sign-in | 1200 |
+| Per person | 900 |
 | Per person, changes only | 120 |
 
 Counts are held in memory, so each server counts separately.

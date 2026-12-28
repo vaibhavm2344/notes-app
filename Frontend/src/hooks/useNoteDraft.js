@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createNote, getNote, updateNote } from "../api";
+import { createNote, getNote, organizeNote, updateNote } from "../api";
 import { createAutosave } from "../autosave";
 import { bodyFromText, EMPTY_BODY, isSameBody, measure } from "../editor/content";
 import { lengthProblem } from "../notesView";
 
-const isBlank = ({ title, text }) => !title.trim() && !text.trim();
-const NOTHING = { title: "", body: EMPTY_BODY, text: "", length: 0 };
+const isBlank = ({ title, text, files }) => !title.trim() && !text.trim() && files === 0;
+const NOTHING = { title: "", body: EMPTY_BODY, text: "", length: 0, files: 0 };
 
 // Works on plain http pages too, unlike crypto.randomUUID.
 function newKey() {
@@ -29,9 +29,10 @@ export function useNoteDraft({ noteId, labelIds, isReadOnly, onSaved }) {
   const draft = useRef(NOTHING); // Same as `current`, always up to date.
   const lastSent = useRef(null);
   const clientKey = useRef(null);
-  const props = useRef({ labelIds, onSaved });
+  const [newLabels, setNewLabels] = useState(labelIds); // For a note not created yet.
+  const props = useRef({ newLabels, onSaved });
   useEffect(() => {
-    props.current = { labelIds, onSaved };
+    props.current = { newLabels, onSaved };
   });
 
   const accept = useCallback((next) => {
@@ -44,7 +45,7 @@ export function useNoteDraft({ noteId, labelIds, isReadOnly, onSaved }) {
     async (sending) => {
       if (!saved.current) {
         clientKey.current ??= newKey();
-        const created = await createNote({ ...sending, labelIds: props.current.labelIds, clientKey: clientKey.current });
+        const created = await createNote({ ...sending, labelIds: props.current.newLabels, clientKey: clientKey.current });
         accept(created);
         // An earlier try did reach the server, perhaps with older text.
         if (!created.repeated) return;
@@ -127,6 +128,15 @@ export function useNoteDraft({ noteId, labelIds, isReadOnly, onSaved }) {
     setTitle: (title) => edit({ title }),
     setBody: (body) => edit({ body, ...measure(body) }),
     flush: autosave.flush,
+
+    labelIds: note?.label_ids ?? newLabels,
+    async setLabels(ids) {
+      await autosave.flush(); // Creates a new note that has text already.
+      if (!saved.current) return setNewLabels(ids);
+      const { label_ids } = await organizeNote(saved.current.id, { labelIds: ids });
+      // Only the labels: typing may have moved the rest on meanwhile.
+      accept({ ...saved.current, label_ids });
+    },
 
     // After a conflict: save over the other version, or load it instead.
     keepMine() {

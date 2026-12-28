@@ -13,7 +13,7 @@ Last updated: 28 December 2026. Issue IDs refer to the Phase 0 audit.
 | 2. Backend foundation | Done, checked by the owner and pushed to `main` |
 | 3. Interface redesign | Mostly done early, at the owner's request. Note editor added |
 | 4. Core note features | Part 1 done and on `main`. Part 2 code complete on `phase-4-editor` |
-| 5. Productivity | Not started |
+| 5. Productivity | Attachments code complete on `phase-5-attachments`. The rest not started |
 | 6. Sharing and admin | Not started |
 | 7. Production | Not started |
 
@@ -85,20 +85,40 @@ How editing works: every note has a `revision`, which goes up with each save. Th
 | Search on the server, with date and archive filters and four orders | Done |
 | Search suggestions | Left out: results, including matches on label names, appear while typing |
 
+## Phase 5
+
+| Feature | Status |
+|---|---|
+| Photos and files in notes: pick, paste or drop | Done |
+| Folders, templates, note history, import and export | Not started |
+| Reminders | Not started. Needs a way to deliver notifications |
+
+Reported by the owner and fixed:
+
+| Issue | Fix |
+|---|---|
+| Cards showed formatted notes as plain text | Cards show headings, code, lists, ticks, quotes and the first photo |
+| A label name typed but not added was lost on "Save labels" or "Done" | It is now added |
+| Labels could not be set in the editor | Added a Labels button |
+| The page reloaded when the editor was first opened after an update (development only) | Vite looks for new packages at every start |
+
+Known limits: files are not scanned for viruses, because no scanner is set up. Uploads are limited to known types, and everything but photos is only ever a download. Add a scanner such as ClamAV before notes can be shared.
+
 ## Test results
 
 | Check | Result |
 |---|---|
-| Backend tests, on real MongoDB 9 | 124 of 124 pass |
-| Frontend component tests | 75 of 75 pass |
+| Backend tests, on real MongoDB 9 | 146 of 146 pass |
+| Frontend component tests | 81 of 81 pass |
 | Lint and production build | Pass |
 | Browser run with real frontend and API code (before the redesign) | 14 of 14 checks pass |
 | Browser run of editing, two devices, real frontend and API code | 11 of 11 checks pass |
 | Browser run of organizing, real frontend, API and database | 16 of 16 checks pass |
 | Browser run of the editor, autosave and search | 24 of 24 checks pass |
+| Browser run of photos, files, card formatting and labels | 15 of 15 checks pass |
 | Accessibility scan (axe, WCAG 2.2 AA), light and dark | No WCAG failures |
 
-These ran with test sign-in tokens and a throwaway database. **Not yet tested:** the second half of Phase 4 with the live account, and the Clerk webhook.
+These ran with test sign-in tokens and a throwaway database. **Not yet tested:** attachments with the live account, and the Clerk webhook.
 
 The first `npm test` in `Backend` downloads a temporary MongoDB. To use your own, set `TEST_MONGODB_URI` to a local database with "test" in its name.
 

@@ -1,31 +1,23 @@
-import React, { useState } from "react";
+import React from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
 
-function NewLabelForm({ onCreate }) {
-  const [name, setName] = useState("");
-  const [isSaving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  async function submit(event) {
-    event.preventDefault();
-    if (!name.trim() || isSaving) return;
-    setSaving(true);
-    setError("");
-    try {
-      await onCreate({ name });
-      setName("");
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
+// `newLabel` comes from useNewLabel in the dialog around this.
+function NewLabelForm({ newLabel }) {
+  const { name, setName, isSaving, error, commit } = newLabel;
   return (
-    <Box component="form" onSubmit={submit} noValidate sx={{ mt: 1 }}>
+    <Box
+      component="form"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        commit();
+      }}
+      sx={{ mt: 1 }}
+    >
       <Box sx={{ display: "flex", gap: 1 }}>
         <TextField fullWidth size="small" label="New label" value={name} onChange={(event) => setName(event.target.value)} />
         <Button type="submit" variant="outlined" disabled={!name.trim() || isSaving} sx={{ flexShrink: 0 }}>

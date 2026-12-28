@@ -19,8 +19,11 @@ import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { dotColor, surface } from "../colors";
+import { fileUrl } from "../api";
+import { surface } from "../colors";
 import { formatDate, timeLeft, wasEdited } from "../notesView";
+import LabelTags from "./LabelTags";
+import NotePreview from "./NotePreview";
 
 const LABELS_SHOWN = 3;
 
@@ -40,32 +43,6 @@ function Action({ tip, name = tip, title, icon, hover = "primary.main", ...props
         {icon}
       </IconButton>
     </Tooltip>
-  );
-}
-
-function LabelTags({ labels }) {
-  const hidden = labels.slice(LABELS_SHOWN);
-  return (
-    <Box component="ul" aria-label="Labels on this note" sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, listStyle: "none", p: 0, m: 0, mt: 1.25 }}>
-      {labels.slice(0, LABELS_SHOWN).map((label) => (
-        <Box
-          component="li"
-          key={label.id}
-          sx={{
-            display: "inline-flex", alignItems: "center", gap: 0.75, maxWidth: "100%", px: 1, py: 0.125,
-            border: 1, borderColor: "text.secondary", borderRadius: 1, fontSize: "0.9375rem",
-          }}
-        >
-          <Box component="span" sx={{ flex: "0 0 auto", width: 9, height: 9, borderRadius: "50%", bgcolor: dotColor(label.color) }} />
-          <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label.name}</Box>
-        </Box>
-      ))}
-      {hidden.length > 0 && (
-        <Box component="li" title={hidden.map((l) => l.name).join(", ")} sx={{ fontSize: "0.9375rem", py: 0.25 }}>
-          and {hidden.length} more
-        </Box>
-      )}
-    </Box>
   );
 }
 
@@ -97,6 +74,15 @@ function Note({ note, labels, headingLevel = "h2", isList, showArchived = false,
         surface(note.color),
       ]}
     >
+      {note.cover_id && (
+        <Box
+          component="img"
+          src={fileUrl(note.cover_id)}
+          alt="Photo in this note"
+          loading="lazy"
+          sx={{ display: "block", width: "calc(100% + 32px)", height: 160, mx: -2, mt: -2, mb: 1.5, objectFit: "cover", borderRadius: "5px 5px 0 0" }}
+        />
+      )}
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
         <Typography variant="h2" component={headingLevel} sx={{ flex: 1, minWidth: 0 }}>
           {/* The button's ::after covers the card, so all of it opens the note. */}
@@ -125,12 +111,17 @@ function Note({ note, labels, headingLevel = "h2", isList, showArchived = false,
         )}
       </Box>
 
-      {note.preview.trim() && (
+      {note.preview_body && <NotePreview body={note.preview_body} isShort={isList} />}
+      {!note.body && !note.preview_body && !note.cover_id && note.preview.trim() && (
         <Typography sx={{ mt: 0.75, whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...clamp(isList ? 2 : 7) }}>
           {note.preview}
         </Typography>
       )}
-      {noteLabels.length > 0 && <LabelTags labels={noteLabels} />}
+      {noteLabels.length > 0 && (
+        <Box sx={{ mt: 1.25 }}>
+          <LabelTags labels={noteLabels} max={LABELS_SHOWN} />
+        </Box>
+      )}
 
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, mt: "auto", pt: 1 }}>
         <Typography variant="body2" color="text.secondary">{date}</Typography>

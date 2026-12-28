@@ -463,6 +463,50 @@ test("puts labels on a note, including one made on the spot", async () => {
   expect(tags).toHaveTextContent("HomeWork");
 });
 
+test("a label name that was typed but not added is still used", async () => {
+  const { server, user } = open({ notes: [first] });
+  await chooseFromMenu(user, "First", "Labels");
+  await user.type(await screen.findByLabelText("New label"), "Travel");
+  await user.click(button("Save labels"));
+  const tags = await screen.findByRole("list", { name: "Labels on this note" });
+  expect(tags).toHaveTextContent("Travel");
+  expect(server.db.labels.map((l) => l.name)).toEqual(["Travel"]);
+
+  await user.click(await findButton("Edit labels"));
+  await user.type(await screen.findByLabelText("New label"), "Bills");
+  await user.click(button("Done"));
+  expect(await screen.findByRole("link", { name: "Bills" })).toBeInTheDocument();
+});
+
+test("labels can be chosen while writing a new note", async () => {
+  const { server, user } = open({ labels: [work] });
+  await user.click(await findButton("Write a note"));
+  await screen.findByLabelText("Note");
+  await user.click(button("Labels"));
+  await user.click(await screen.findByRole("checkbox", { name: "Work" }));
+  await user.click(button("Save labels"));
+  await waitFor(() => expect(screen.queryByRole("checkbox")).not.toBeInTheDocument());
+  await user.type(screen.getByLabelText("Note"), "Report");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(server.db.notes[0].label_ids).toEqual(["w"]);
+});
+
+test("labels can be changed while editing, without losing unsaved text", async () => {
+  const { server, user } = open({ notes: [first], labels: [work] });
+  await user.click(await findButton("First"));
+  await user.type(await screen.findByLabelText("Note"), "!");
+  await user.click(button("Labels"));
+  await user.click(await screen.findByRole("checkbox", { name: "Work" }));
+  await user.click(button("Save labels"));
+  await waitFor(() => expect(server.db.notes[0].label_ids).toEqual(["w"]));
+  await waitFor(() => expect(screen.queryByRole("checkbox")).not.toBeInTheDocument());
+  await user.type(screen.getByLabelText("Note"), "?");
+  await user.click(button("Done"));
+  await editorGone();
+  expect(server.db.notes[0]).toMatchObject({ preview: "Buy milk!?", label_ids: ["w"] });
+});
+
 test("a duplicate label name is explained and kept for correction", async () => {
   const { user } = open({ labels: [work] });
   await user.click(await findButton("Edit labels"));

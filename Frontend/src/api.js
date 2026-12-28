@@ -4,14 +4,18 @@ const TIMEOUT_MS = 20_000;
 // Marks failures that may pass by themselves, so autosave can try again.
 const temporary = (message) => Object.assign(new Error(message), { isTemporary: true });
 
-async function request(path, { method = "GET", body } = {}, action) {
+async function request(path, { method = "GET", body, file, timeout = TIMEOUT_MS } = {}, action) {
   let res;
   try {
     res = await fetch(path, {
       method,
       credentials: "include",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeout),
       ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+      ...(file && {
+        headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) },
+        body: file.data,
+      }),
     });
   } catch {
     throw temporary(`Could not ${action}. Check your connection and try again.`);
@@ -40,7 +44,7 @@ async function request(path, { method = "GET", body } = {}, action) {
         isFinal: true,
       });
     case 413:
-      throw new Error("This note is too large to save.");
+      throw new Error(file ? "This file is larger than 10 MB." : "This note is too large to save.");
     case 429:
       throw temporary("Too many requests. Wait a minute, then try again.");
     default:
@@ -87,3 +91,9 @@ export const updateLabel = (id, change) =>
   json(`/api/labels/${id}`, { method: "PATCH", body: change }, "change the label");
 
 export const removeLabel = (id) => request(`/api/labels/${id}`, { method: "DELETE" }, "delete the label");
+
+export const uploadFile = (file) =>
+  json("/api/attachments", { method: "POST", file, timeout: 120_000 }, "add the file");
+
+export const fileUrl = (id) => `/api/attachments/${id}`;
+export const downloadUrl = (id) => `/api/attachments/${id}?download`;

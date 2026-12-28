@@ -4,7 +4,7 @@ import { measure } from "../editor/content";
 const VIEW = (n) => (n.trashed_at ? "trash" : n.archived ? "archive" : "active");
 
 export const makeNote = (id, title, content = "", extra = {}) => ({
-  id, title, content, body: null, preview: content, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", revision: 0,
+  id, title, content, body: null, preview_body: null, cover_id: null, preview: content, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", revision: 0,
   pinned: false, color: "none", label_ids: [], archived: false, trashed_at: null, purge_at: null, ...extra,
 });
 
@@ -62,7 +62,7 @@ export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}
       const known = db.notes.find((n) => n.clientKey === clientKey);
       if (known) return reply({ ...known, repeated: true });
       const content = measure(text.body).text;
-      db.notes.push({ ...makeNote(`new-${db.notes.length}`), ...text, content, preview: content, label_ids, clientKey });
+      db.notes.push({ ...makeNote(`new-${db.notes.length}`), ...text, content, preview: content, preview_body: text.body, label_ids, clientKey });
       return reply(db.notes.at(-1));
     }
     if (!note) return reply({ error: "Not found" }, 404);
@@ -77,7 +77,7 @@ export function startFakeServer({ notes = [], labels = [], pageSize = 100 } = {}
     if (method === "PUT") {
       if (body.revision !== note.revision) return reply({ error: "Note has changed", note }, 409);
       const content = measure(body.body).text;
-      return reply(Object.assign(note, body, { content, preview: content, revision: note.revision + 1, updated_at: "2026-02-03T12:00:00Z" }));
+      return reply(Object.assign(note, body, { content, preview: content, preview_body: body.body, revision: note.revision + 1, updated_at: "2026-02-03T12:00:00Z" }));
     }
     db.notes = db.notes.filter((n) => n !== note);
     return reply("OK");

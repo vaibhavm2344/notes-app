@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import AttachIcon from "@mui/icons-material/AttachFile";
 import BoldIcon from "@mui/icons-material/FormatBold";
 import BulletIcon from "@mui/icons-material/FormatListBulleted";
 import ChecklistIcon from "@mui/icons-material/Checklist";
@@ -8,6 +9,7 @@ import DividerIcon from "@mui/icons-material/HorizontalRule";
 import ItalicIcon from "@mui/icons-material/FormatItalic";
 import LinkIcon from "@mui/icons-material/Link";
 import NumberedIcon from "@mui/icons-material/FormatListNumbered";
+import PhotoIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
 import QuoteIcon from "@mui/icons-material/FormatQuote";
 import RedoIcon from "@mui/icons-material/Redo";
 import StrikeIcon from "@mui/icons-material/StrikethroughS";
@@ -19,6 +21,7 @@ import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
 import Tooltip from "@mui/material/Tooltip";
 import { useEditorState } from "@tiptap/react";
+import { FILE_TYPES, PHOTO_TYPES } from "./files";
 import LinkDialog from "./LinkDialog";
 
 const MOD = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
@@ -63,7 +66,29 @@ function Tool({ label, keys, icon, isOn, ...props }) {
   );
 }
 
-function Toolbar({ editor }) {
+// A button that opens the browser's file picker.
+function PickFiles({ accept, onPick, ...tool }) {
+  const input = useRef(null);
+  return (
+    <>
+      <Tool {...tool} onClick={() => input.current.click()} />
+      <input
+        ref={input}
+        type="file"
+        hidden
+        multiple
+        accept={accept}
+        aria-label={tool.label}
+        onChange={(event) => {
+          onPick([...event.target.files]);
+          event.target.value = ""; // So the same file can be picked again.
+        }}
+      />
+    </>
+  );
+}
+
+function Toolbar({ editor, onAddFiles }) {
   const [link, setLink] = useState(null); // The address being edited, or null.
   const state = useEditorState({
     editor,
@@ -124,6 +149,8 @@ function Toolbar({ editor }) {
       />
       {BLOCKS.map((block) => tool(block))}
       <Tool label="Divider" icon={<DividerIcon />} onClick={() => run((c) => c.setHorizontalRule())} />
+      <PickFiles label="Add photo" icon={<PhotoIcon />} accept={PHOTO_TYPES} onPick={onAddFiles} />
+      <PickFiles label="Attach file" icon={<AttachIcon />} accept={FILE_TYPES} onPick={onAddFiles} />
       <Tool label="Undo" keys={`${MOD}Z`} icon={<UndoIcon />} disabled={!state.canUndo} onClick={() => run((c) => c.undo())} />
       <Tool label="Redo" icon={<RedoIcon />} disabled={!state.canRedo} onClick={() => run((c) => c.redo())} />
 

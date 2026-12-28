@@ -12,6 +12,8 @@ MongoDB, through Mongoose. Models are in `Backend/models`.
 | `title` | Up to 300 characters |
 | `body` | Formatted text as a tree, up to 50,000 typed characters. `null` in notes from before the editor |
 | `content` | The same text without formatting, for search and previews |
+| `attachmentIds` | Files shown in `body` |
+| `previewBody`, `coverId` | The start of `body` and its first photo, for cards |
 | `clientKey` | Random key from the client, so a repeated request makes one note |
 | `createdAt`, `updatedAt` | Set automatically |
 | `__v` | Revision number, raised by each edit |
@@ -53,6 +55,24 @@ Names, emails and passwords stay in Clerk. The record is made on a person's firs
 | `actorId`, `action`, `targetId`, `createdAt` | Who, what, which record, when. Never note text |
 
 Actions: `user.created`, `user.deleted`, `note.deleted`, `trash.emptied`, and `note:<action>.denied`. MongoDB removes entries after 365 days.
+
+**attachments** and **attachmentdata**
+
+| Field | Notes |
+|---|---|
+| `userId`, `name`, `type`, `size` | In `attachments`. `type` is worked out from the bytes |
+| `unusedSince` | Set while no note shows the file. It is deleted a day later |
+| `data` | The bytes, in `attachmentdata` under the same ID |
+
+An hourly job in the server deletes unused files.
+
+### Why files are in MongoDB
+
+This needs no extra service or account, and files are private from the start. The cost is space: files count towards the size of the database plan and its backups. If that gets tight, move the bytes to a storage service such as Amazon S3 or Cloudflare R2. Only `services/attachments.js` reads and writes them, so nothing else would change.
+
+## Attachments migration
+
+Nothing needs converting. Starting the server adds the two collections and an index on `attachmentIds`. **Rollback:** the Phase 4 code refuses to save notes that contain photos or files, but still shows their text.
 
 ## Phase 4 migration
 

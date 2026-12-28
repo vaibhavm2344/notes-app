@@ -1,4 +1,5 @@
-import React, { lazy, Suspense, useState } from "react";
+import React, { lazy, Suspense, useRef, useState } from "react";
+import LabelIcon from "@mui/icons-material/LabelOutlined";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -13,6 +14,8 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import { useNoteDraft } from "../hooks/useNoteDraft";
 import { countText, formatDate, wasEdited } from "../notesView";
 import ConfirmDialog from "./ConfirmDialog";
+import LabelTags from "./LabelTags";
+import NoteLabelsDialog from "./NoteLabelsDialog";
 
 // Loaded when a note is first opened, because the editor is large.
 const RichTextEditor = lazy(() => import("../editor/RichTextEditor"));
@@ -70,21 +73,36 @@ function SaveProblem({ draft }) {
 
 // Opens a note to read or edit, or starts a new one when `noteId` is null.
 // The parent gives it a new `key` each time, so it always starts fresh.
-function NoteDialog({ noteId, labelIds = [], isTrashed = false, open, onClose, onSaved, onTrash, onRestore }) {
+function NoteDialog({
+  noteId, labelIds = [], labels, isTrashed = false, open, onClose, onSaved, onTrash, onRestore, onCreateLabel,
+}) {
   const isPhone = useMediaQuery((theme) => theme.breakpoints.down("sm"));
   const draft = useNoteDraft({ noteId, labelIds, isReadOnly: isTrashed, onSaved });
   const { load, note, status } = draft;
   const [isClosing, setClosing] = useState(false);
   const [isAsking, setAsking] = useState(false);
+  const [labelsKey, setLabelsKey] = useState(0); // Above 0 while choosing labels.
+  const uploads = useRef(new Set());
   const isReady = load.state === "ready";
+  const noteLabels = labels.filter((label) => draft.labelIds.includes(label.id));
   const isUntouchedNew = !note && draft.isBlank;
+
+  function trackUpload(work) {
+    uploads.current.add(work);
+    work.finally(() => uploads.current.delete(work));
+  }
+
+  async function saveAll() {
+    await Promise.allSettled(uploads.current);
+    return draft.flush();
+  }
 
   // Saves what is left first, and asks only if that is not possible.
   async function requestClose() {
     if (isClosing) return;
-    if (!isReady || isUntouchedNew) return onClose();
+    if (!isReady || (isUntouchedNew && uploads.current.size === 0)) return onClose();
     setClosing(true);
-    const isSaved = await draft.flush();
+    const isSaved = await saveAll();
     setClosing(false);
     if (isSaved) onClose();
     else setAsking(true);
@@ -92,7 +110,7 @@ function NoteDialog({ noteId, labelIds = [], isTrashed = false, open, onClose, o
 
   async function moveToTrash() {
     setClosing(true);
-    await draft.flush(); // So that restoring brings back the newest text.
+    await saveAll(); // So that restoring brings back the newest text.
     setClosing(false);
     onTrash(note);
   }
@@ -167,7 +185,16 @@ function NoteDialog({ noteId, labelIds = [], isTrashed = false, open, onClose, o
                 isReadOnly={isTrashed}
                 autoFocus={!noteId}
                 onChange={draft.setBody}
+                onBusy={trackUpload}
               />
+              <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mt: 1 }}>
+                {!isTrashed && (
+                  <Button variant="outlined" size="small" startIcon={<LabelIcon />} aria-haspopup="dialog" onClick={() => setLabelsKey((n) => n + 1)}>
+                    Labels
+                  </Button>
+                )}
+                {noteLabels.length > 0 && <LabelTags labels={noteLabels} />}
+              </Box>
               <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", columnGap: 2, mt: 1 }}>
                 <Typography variant="body2" color="text.secondary">
                   {note && `Created ${formatDate(note.created_at)}`}
@@ -191,6 +218,17 @@ function NoteDialog({ noteId, labelIds = [], isTrashed = false, open, onClose, o
           </Button>
         </DialogActions>
       </Dialog>
+      {labelsKey > 0 && (
+        <NoteLabelsDialog
+          key={labelsKey}
+          open={open}
+          labelIds={draft.labelIds}
+          labels={labels}
+          onClose={() => setLabelsKey(0)}
+          onCreateLabel={onCreateLabel}
+          onSave={draft.setLabels}
+        />
+      )}
       <ConfirmDialog
         open={open && isAsking}
         title="Close without saving?"
