@@ -93,7 +93,7 @@ How editing works: every note has a `revision`, which goes up with each save. Th
 | Lint and production build | Pass |
 | Browser run with real frontend and API code (before the redesign) | 14 of 14 checks pass |
 | Browser run of editing, two devices, real frontend and API code | 11 of 11 checks pass |
-| Browser run of organizing, real frontend, API and database | 14 of 14 checks pass |
+| Browser run of organizing, real frontend, API and database | 16 of 16 checks pass |
 | Accessibility scan (axe, WCAG 2.2 AA), light and dark | No WCAG failures |
 
 These ran with test sign-in tokens and a throwaway database. **Not yet tested:** Phase 4 with the live account, and the Clerk webhook.
