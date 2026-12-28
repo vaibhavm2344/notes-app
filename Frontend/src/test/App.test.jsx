@@ -108,6 +108,12 @@ test("opens a note, and closes at once when nothing changed", async () => {
   await dialogGone();
 });
 
+test("the edit button opens the editor", async () => {
+  const { user } = renderApp(ok([first]));
+  await user.click(await screen.findByRole("button", { name: "Edit note: First" }));
+  expect(within(await screen.findByRole("dialog")).getByLabelText("Title")).toHaveValue("First");
+});
+
 test("saves an edit and updates the card", async () => {
   const saved = { ...first, title: "First, revised", revision: 1, updated_at: "2026-02-03T12:00:00Z" };
   const { fetch, user, dialog, title } = await openNote(ok(saved));

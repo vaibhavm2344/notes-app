@@ -1,5 +1,6 @@
 import React from "react";
 import DeleteIcon from "@mui/icons-material/DeleteOutlined";
+import EditIcon from "@mui/icons-material/EditOutlined";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import IconButton from "@mui/material/IconButton";
@@ -47,15 +48,28 @@ function Note({ note, isList, onOpen, onDelete }) {
         <Typography variant="body2" color="text.secondary">
           {wasEdited(note) ? `Edited ${formatDate(note.updated_at)}` : formatDate(note.created_at)}
         </Typography>
-        <Tooltip title="Delete">
-          <IconButton
-            aria-label={title ? `Delete note: ${title}` : "Delete untitled note"}
-            onClick={() => onDelete(note)}
-            sx={{ position: "relative", zIndex: 1, mr: -1, color: "text.secondary", "&:hover": { color: "error.main" } }}
-          >
-            <DeleteIcon />
-          </IconButton>
-        </Tooltip>
+        {/* Above the card-wide button, so these get their own clicks. */}
+        <Box sx={{ position: "relative", zIndex: 1, display: "flex", mr: -1 }}>
+          <Tooltip title="Edit">
+            <IconButton
+              aria-label={title ? `Edit note: ${title}` : "Edit untitled note"}
+              aria-haspopup="dialog"
+              onClick={() => onOpen(note)}
+              sx={{ color: "text.secondary", "&:hover": { color: "primary.main" } }}
+            >
+              <EditIcon />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Delete">
+            <IconButton
+              aria-label={title ? `Delete note: ${title}` : "Delete untitled note"}
+              onClick={() => onDelete(note)}
+              sx={{ color: "text.secondary", "&:hover": { color: "error.main" } }}
+            >
+              <DeleteIcon />
+            </IconButton>
+          </Tooltip>
+        </Box>
       </Box>
     </Paper>
   );
