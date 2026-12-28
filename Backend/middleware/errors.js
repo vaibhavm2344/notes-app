@@ -1,3 +1,12 @@
+// An error whose message is safe to show to the client.
+export class ApiError extends Error {
+  constructor(status, message, extra = {}) {
+    super(message);
+    this.status = status;
+    this.extra = extra;
+  }
+}
+
 // Messages for client errors raised by express.json().
 const BODY_ERRORS = {
   "entity.parse.failed": "Request body is not valid JSON",
@@ -11,6 +20,10 @@ export function notFound(req, res) {
 // Express recognizes error handlers by their four parameters.
 export function errorHandler(err, req, res, next) {
   if (res.headersSent) return next(err);
+
+  if (err instanceof ApiError) {
+    return res.status(err.status).json({ error: err.message, ...err.extra });
+  }
 
   const status = err.status || err.statusCode;
   if (status >= 400 && status < 500) {

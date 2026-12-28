@@ -43,8 +43,6 @@ jobs:
           cache-dependency-path: Backend/package-lock.json
       - run: npm ci
       - run: npm test
-      - name: Test against real MongoDB
-        run: npm test
         env:
           TEST_MONGODB_URI: mongodb://localhost:27017/notes_test
       - run: npm audit --audit-level=high

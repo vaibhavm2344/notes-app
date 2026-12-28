@@ -1,7 +1,11 @@
-import { createSign, generateKeyPairSync } from "node:crypto";
+import { createHmac, createSign, generateKeyPairSync, randomBytes } from "node:crypto";
 import mongoose from "mongoose";
 import { createApp } from "../app.js";
+import AuditLog from "../models/AuditLog.js";
 import Note from "../models/Note.js";
+import User from "../models/User.js";
+
+export const ORIGIN = "http://localhost:5173";
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const issuer = "fake.clerk.accounts.dev";
@@ -12,6 +16,8 @@ const clerk = {
   secretKey: `sk_test_${"x".repeat(42)}`,
   jwtKey: publicKey.export({ type: "spki", format: "pem" }),
 };
+const webhookKey = randomBytes(24);
+const webhookSecret = `whsec_${webhookKey.toString("base64")}`;
 
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
@@ -23,81 +29,81 @@ export function tokenFor(userId, claims = {}, category = SESSION_CATEGORY) {
   const unsigned = [
     encode({ alg: "RS256", typ: "JWT", kid: "ins_test", cat: category }),
     encode({
-      iss: `https://${issuer}`, sub: userId, sid: `sess_${userId}`,
+      iss: `https://${issuer}`, sub: userId, sid: `sess_${userId}`, azp: ORIGIN,
       iat: now - 5, nbf: now - 10, exp: now + 600, v: 2, sts: "active", ...claims,
     }),
   ].join(".");
   return `${unsigned}.${createSign("RSA-SHA256").update(unsigned).sign(privateKey, "base64url")}`;
 }
 
-// Replaces the driver calls the app uses with an array. Express, Clerk
-// and Mongoose still run for real. Set TEST_MONGODB_URI to use real MongoDB.
-function useMemoryCollection() {
-  mongoose.set("autoIndex", false);
-  mongoose.set("autoCreate", false);
-  let docs = [];
-  const matches = (filter) => (doc) =>
-    Object.entries(filter).every(([key, value]) =>
-      value?.$in ? value.$in.includes(doc[key] ?? null) : String(doc[key]) === String(value)
-    );
-
-  Object.assign(Note.collection, {
-    insertOne: async (doc) => {
-      docs.push(doc);
-      return { acknowledged: true, insertedId: doc._id };
-    },
-    find: (filter) => ({
-      toArray: async () => docs.filter(matches(filter)).sort((a, b) => b.createdAt - a.createdAt),
-    }),
-    findOne: async (filter) => docs.find(matches(filter)) ?? null,
-    findOneAndUpdate: async (filter, { $set, $inc }) => {
-      const doc = docs.find(matches(filter));
-      if (!doc) return null;
-      Object.assign(doc, $set);
-      for (const [key, by] of Object.entries($inc)) doc[key] = (doc[key] ?? 0) + by;
-      return { ...doc };
-    },
-    updateOne: async (filter, { $unset }) => {
-      const doc = docs.find(matches(filter));
-      for (const key of Object.keys($unset)) delete doc[key];
-    },
-    deleteOne: async (filter) => {
-      const index = docs.findIndex(matches(filter));
-      if (index >= 0) docs.splice(index, 1);
-      return { acknowledged: true, deletedCount: index >= 0 ? 1 : 0 };
-    },
-    deleteMany: async () => {
-      docs = [];
-      return { acknowledged: true, deletedCount: 0 };
-    },
-  });
+// Signs a webhook the way Clerk does.
+export function signWebhook(payload, { key = webhookKey, ageSeconds = 0 } = {}) {
+  const raw = JSON.stringify(payload);
+  const id = `msg_${randomBytes(8).toString("hex")}`;
+  const timestamp = Math.floor(Date.now() / 1000) - ageSeconds;
+  const signature = createHmac("sha256", key).update(`${id}.${timestamp}.${raw}`).digest("base64");
+  return {
+    raw,
+    headers: { "svix-id": id, "svix-timestamp": String(timestamp), "svix-signature": `v1,${signature}` },
+  };
 }
 
-export async function startTestServer() {
+// Tests need a real MongoDB. By default a temporary one is downloaded and run;
+// set TEST_MONGODB_URI to use one that is already running on this computer.
+let downloaded;
+async function connect() {
   const uri = process.env.TEST_MONGODB_URI;
-  if (uri) {
-    // The suite clears the notes collection, so refuse anything but a test database.
-    if (!/\/[\w-]*test[\w-]*(\?|$)/.test(uri) || !/^mongodb:\/\/(localhost|127\.0\.0\.1)[:/]/.test(uri)) {
-      throw new Error("TEST_MONGODB_URI must be a local database with 'test' in its name");
-    }
-    await mongoose.connect(uri);
-  } else {
-    useMemoryCollection();
+  if (!uri) {
+    const { MongoMemoryServer } = await import("mongodb-memory-server-core");
+    downloaded = await MongoMemoryServer.create();
+    return mongoose.connect(downloaded.getUri("notes_test"));
+  }
+  // The tests erase collections, so refuse anything but a local test database.
+  if (!/^mongodb:\/\/(localhost|127\.0\.0\.1)[:/]/.test(uri) || !/\/[\w-]*test[\w-]*(\?|$)/.test(uri)) {
+    throw new Error("TEST_MONGODB_URI must be a local database with 'test' in its name");
+  }
+  return mongoose.connect(uri);
+}
+
+export async function startTestServer(options = {}) {
+  await connect();
+  await Promise.all([Note.init(), User.init(), AuditLog.init()]);
+
+  const servers = [];
+  async function listen(overrides = {}) {
+    const app = createApp({ allowedOrigins: [ORIGIN], clerk, webhookSecret, ...options, ...overrides });
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, () => resolve(s));
+    });
+    servers.push(server);
+    return clientFor(`http://localhost:${server.address().port}`);
   }
 
-  const app = createApp({ corsOrigin: "http://localhost:5173", clerk });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, () => resolve(s));
-  });
-  const base = `http://localhost:${server.address().port}`;
-
   return {
-    async request(method, path, { token, body, raw } = {}) {
+    ...(await listen()),
+    listen, // Starts a second app with other settings on the same database.
+    clear: () => Promise.all([Note.deleteMany({}), User.deleteMany({}), AuditLog.deleteMany({})]),
+    async stop() {
+      for (const server of servers) {
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+      }
+      await mongoose.disconnect();
+      await downloaded?.stop();
+    },
+  };
+}
+
+function clientFor(base) {
+  return {
+    base,
+    async request(method, path, { token, body, raw, headers } = {}) {
       const res = await fetch(base + path, {
         method,
         headers: {
           ...(token && { authorization: `Bearer ${token}` }),
           ...((body !== undefined || raw) && { "content-type": "application/json" }),
+          ...headers,
         },
         body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
       });
@@ -109,12 +115,6 @@ export async function startTestServer() {
         json = undefined;
       }
       return { status: res.status, headers: res.headers, text, json };
-    },
-    clear: () => Note.collection.deleteMany({}),
-    async stop() {
-      server.closeAllConnections();
-      await new Promise((resolve) => server.close(resolve));
-      await mongoose.disconnect();
     },
   };
 }

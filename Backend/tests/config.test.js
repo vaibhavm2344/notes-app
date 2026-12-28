@@ -16,10 +16,12 @@ test("names every missing variable without printing values", () => {
   });
 });
 
-test("accepts a full setup and applies defaults", () => {
+test("accepts a full setup and applies safe defaults", () => {
   const config = loadConfig(valid);
   assert.equal(config.port, 3000);
-  assert.equal(config.corsOrigin, "http://localhost:5173");
+  assert.deepEqual(config.allowedOrigins, ["http://localhost:5173"]);
+  assert.equal(config.trustProxy, 0);
+  assert.equal(config.webhookSecret, "");
   assert.deepEqual(config.warnings, []);
 });
 
@@ -29,6 +31,18 @@ test("still accepts the old MONDODB_URI name, with a warning", () => {
   assert.equal(config.warnings.length, 1);
 });
 
-test("rejects an invalid port", () => {
+test("reads several allowed sites", () => {
+  const { allowedOrigins } = loadConfig({ ...valid, CORS_ORIGIN: "https://a.example, https://b.example" });
+  assert.deepEqual(allowedOrigins, ["https://a.example", "https://b.example"]);
+});
+
+for (const value of ["*", "https://a.example/", "a.example", "https://a.example,", "null", "file:///x"]) {
+  test(`refuses the allowed site "${value}"`, () => {
+    assert.throws(() => loadConfig({ ...valid, CORS_ORIGIN: value }), /CORS_ORIGIN/);
+  });
+}
+
+test("rejects invalid numbers", () => {
   assert.throws(() => loadConfig({ ...valid, PORT: "abc" }), /PORT/);
+  assert.throws(() => loadConfig({ ...valid, TRUST_PROXY: "true" }), /TRUST_PROXY/);
 });

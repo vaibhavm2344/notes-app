@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test, { after, before, beforeEach, describe } from "node:test";
-import mongoose from "mongoose";
 import Note from "../models/Note.js";
 import { startTestServer, tokenFor } from "./helpers.js";
 
@@ -9,14 +8,15 @@ const bob = tokenFor("user_bob");
 let api;
 
 before(async () => {
-  api = await startTestServer();
+  // The rate limits have their own tests in security.test.js.
+  api = await startTestServer({ limits: { perAddress: 10_000, perUser: 10_000, writesPerUser: 10_000 } });
 });
 beforeEach(() => api.clear());
 after(() => api.stop());
 
 const create = (token, body) => api.request("POST", "/api/notes", { token, body });
 const update = (token, id, body) => api.request("PUT", `/api/notes/${id}`, { token, body });
-const list = async (token) => (await api.request("GET", "/api/notes", { token })).json;
+const list = async (token) => (await api.request("GET", "/api/notes", { token })).json.notes;
 
 describe("authentication", () => {
   const routes = [
@@ -103,7 +103,7 @@ describe("editing", () => {
 
   test("a note stored without a revision can be edited", async () => {
     const { json: note } = await create(alice, { title: "Old", content: "" });
-    await Note.collection.updateOne({ _id: new mongoose.Types.ObjectId(note.id) }, { $unset: { __v: "" } });
+    await Note.updateOne({ _id: note.id }, { $unset: { __v: "" } });
     assert.equal((await list(alice))[0].revision, 0);
     const res = await update(alice, note.id, { title: "New", content: "", revision: 0 });
     assert.equal(res.status, 200);
@@ -159,6 +159,67 @@ describe("authorization", () => {
   });
 });
 
+describe("paging", () => {
+  const page = (token, query) => api.request("GET", `/api/notes?${query}`, { token });
+
+  async function addNotes(count) {
+    // Several notes share one timestamp, which a date-only cursor would skip.
+    const createdAt = new Date("2026-01-01T00:00:00Z");
+    await Note.insertMany(
+      Array.from({ length: count }, (_, i) => ({ userId: "user_alice", title: `N${i}`, createdAt }))
+    );
+  }
+
+  test("walks through every note once, even with equal dates", async () => {
+    await addNotes(25);
+    await create(bob, { title: "Bob's", content: "" });
+    const seen = [];
+    let query = "limit=10";
+    const sizes = [];
+    for (;;) {
+      const { json } = await page(alice, query);
+      sizes.push(json.notes.length);
+      seen.push(...json.notes.map((n) => n.title));
+      if (!json.nextCursor) break;
+      query = `limit=10&cursor=${json.nextCursor}`;
+    }
+    assert.deepEqual(sizes, [10, 10, 5]);
+    assert.equal(new Set(seen).size, 25);
+    assert.ok(!seen.includes("Bob's"));
+  });
+
+  test("a full last page has no next page", async () => {
+    await addNotes(10);
+    assert.equal((await page(alice, "limit=10")).json.nextCursor, null);
+  });
+
+  test("returns 50 by default", async () => {
+    await addNotes(60);
+    assert.equal((await list(alice)).length, 50);
+  });
+
+  test("someone else's cursor shows only your own notes", async () => {
+    await addNotes(5);
+    const { nextCursor } = (await page(alice, "limit=2")).json;
+    assert.deepEqual((await page(bob, `cursor=${nextCursor}`)).json.notes, []);
+  });
+
+  test("refuses bad limits and cursors", async () => {
+    for (const query of ["limit=0", "limit=101", "limit=-1", "limit=x", "cursor=abc", "cursor="]) {
+      assert.equal((await page(alice, query)).status, 400, query);
+    }
+  });
+
+  test("the list query uses the index and does not sort in memory", async () => {
+    await addNotes(30);
+    const plan = await Note.find({ userId: "user_alice" }).sort({ createdAt: -1, _id: -1 }).limit(10).explain("executionStats");
+    const text = JSON.stringify(plan.queryPlanner.winningPlan);
+    assert.match(text, /IXSCAN/);
+    assert.doesNotMatch(text, /"SORT"/);
+    assert.ok(plan.executionStats.totalDocsExamined <= 10);
+  });
+});
+
 describe("errors", () => {
   const cases = {
     "invalid note ID": [400, () => api.request("DELETE", "/api/notes/abc", { token: alice })],
@@ -168,7 +229,7 @@ describe("errors", () => {
     ],
     "database operator as title": [400, () => create(alice, { title: { $gt: "" }, content: "x" })],
     "malformed JSON": [400, () => api.request("POST", "/api/notes", { token: alice, raw: "{bad" })],
-    "oversized body": [413, () => create(alice, { title: "x", content: "a".repeat(150_000) })],
+    "oversized body": [413, () => create(alice, { title: "x", content: "a".repeat(500_000) })],
     "unknown route": [404, () => api.request("GET", "/api/nope", { token: alice })],
   };
   for (const [name, [status, send]] of Object.entries(cases)) {
@@ -188,6 +249,18 @@ describe("errors", () => {
     const res = await api.request("GET", "/api/notes", { token: alice });
     assert.equal(res.status, 500);
     assert.deepEqual(res.json, { error: "Something went wrong" });
+  });
+
+  test("text at the limit saves, and one character more is refused", async () => {
+    // Three-byte letters make this the largest body an allowed note can need.
+    const longest = { title: "क".repeat(300), content: "क".repeat(50_000) };
+    assert.equal((await create(alice, longest)).status, 200);
+    const tooLong = [{ ...longest, title: "x".repeat(301) }, { ...longest, content: "x".repeat(50_001) }];
+    for (const body of tooLong) {
+      const res = await create(alice, body);
+      assert.equal(res.status, 400);
+      assert.match(res.json.error, /longer than/);
+    }
   });
 
   test("does not announce the framework", async () => {
