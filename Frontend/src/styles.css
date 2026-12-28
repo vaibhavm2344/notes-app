@@ -212,29 +212,10 @@ form.create-note button:disabled {
 
 .auth-container {
   display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 48px 16px;
-}
-
-.auth-card {
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0,0,0,0.08);
-  padding: 40px 40px 32px;
-  width: 100%;
-  max-width: 420px;
-  animation: slideUp 0.35s ease;
-}
-
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(24px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-.auth-card-header {
-  text-align: center;
-  margin-bottom: 32px;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  padding: 40px 16px;
 }
 
 .auth-icon-badge {
@@ -245,20 +226,7 @@ form.create-note button:disabled {
   height: 68px;
   background: linear-gradient(135deg, #f5ba13 0%, #e8a800 100%);
   border-radius: 50%;
-  margin-bottom: 16px;
   box-shadow: 0 4px 20px rgba(245, 186, 19, 0.45);
-}
-
-.auth-card-header h2 {
-  font-family: "Varela Round", sans-serif;
-  font-size: 1.6rem;
-  color: #2d2d2d;
-  margin-bottom: 6px;
-}
-
-.auth-card-header p {
-  color: #888;
-  font-size: 0.9rem;
 }
 
 /* ─── Auth Form Fields ────────────────────────────────── */
